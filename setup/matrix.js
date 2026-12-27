@@ -152,7 +152,8 @@ async function run({id,p,region,auth,format,q},index){
     maxMs=Math.max(maxMs,Number(stdout.split(' ')[1]))
     passed++
   }catch(e){
-    const failure={id,reason:(e.stderr||e.message).slice(-400)}
+    const failure={id,code:e.code,signal:e.signal,killed:e.killed,
+      reason:(e.stderr||e.message).slice(0,400)}
     if(failures.length<6) console.error(failure)
     failures.push(failure)
   }finally{fs.rmSync(folder,{recursive:true,force:true})}
