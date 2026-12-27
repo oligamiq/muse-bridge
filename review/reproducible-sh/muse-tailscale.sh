@@ -243,7 +243,14 @@ muse_ts_unit() {
     'UnsetEnvironment=HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY http_proxy https_proxy all_proxy no_proxy'
   if [[ $role == daemon ]]; then
     printf 'RuntimeDirectory=muse-ts-%s\nRuntimeDirectoryMode=0700\n' "$run"
-    if [[ -z $form ]]; then printf 'Environment=TS_MUSE_DERP_REGIONS=%s\n' "${3-${muse_regions-tok,ord}}"; fi
+    if [[ -z $form ]]; then
+      printf 'Environment=TS_MUSE_DERP_REGIONS=%s\n' "${3-${muse_regions-tok,ord}}"
+      # The launcher reads no-exit only at startup. Include its mode in the
+      # unit so a change survives interrupted ticks, even without an MCP app.
+      local proxy=off
+      [[ -z ${muse_egress_exit_ip-} ]] || proxy=on
+      if [[ ${4-} != unmarked ]]; then printf '# Muse proxy: %s\n' "${4-$proxy}"; fi
+    fi
   fi
   if [[ $form == legacy ]]; then
     if [[ $role == funnel ]]; then
@@ -269,7 +276,10 @@ muse_ts_upgrade_unit() (
   [[ -f $dir/$unit && ! -L $dir/$unit ]] || return 1
   prev=$(sed -n 's/^Environment=TS_MUSE_DERP_REGIONS=//p' "$dir/$unit") || return 1
   if [[ $prev =~ ^[a-z0-9:,]{1,1024}$ ]]; then
-    old=$(muse_ts_unit "$role" '' "$prev")$'\n' || return 1
+    for form in on off unmarked; do
+      old=$(muse_ts_unit "$role" '' "$prev" "$form")$'\n' || return 1
+      if muse_dynamic_checked_file "$dir/$unit" 644 "$old"; then break; fi
+    done
   else
     for form in muse1 official previous legacy; do
       old=$(muse_ts_unit "$role" "$form")$'\n' || return 1

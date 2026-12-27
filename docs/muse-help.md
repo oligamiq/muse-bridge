@@ -40,6 +40,8 @@ Museは接続先ごとに確認を求めます。`workspace/muse-network.txt` �
 <a id="update"></a>
 ## 更新・再認証する
 
+旧版からの初回更新や、exit node の有効・無効を切り替える更新では、Muse 側の Tailscale が自動で再起動し、SSH や MCP が一時的に切れることがあります。作業を保存してから更新し、`status=ready` に戻ったら再接続してください。
+
 1. 前回と同じPC・同じユーザーで[最新版](https://github.com/oligamiq/muse-bridge/archive/refs/heads/main.zip)を展開し、[導入手順](muse-setup.md)の手順3で起動します。旧版からの更新でも設定フォルダの移動や改名は不要です。
 2. 前回の設定が表示されることを確認します。登録済みなら認証キーは空欄、既存のWorkerを引き続き使う場合は「配備・更新する」をオフにします。**未登録・期限切れ・登録失敗の場合だけ**、新しい一回用キーを入力し「再認証」をオンにします。
 3. Muse BridgeでSHを生成し、**Museアプリ** から `workspace` にアップロードして同名ファイルを置き換えます。登録プロンプトの再送や手動再起動は不要です。
@@ -56,6 +58,8 @@ PCの `~/.muse-installer` には秘密を含む設定と各回のSHがありま�
 
 <a id="tested"></a>
 ## 確認できたことと未確認のこと
+
+[生成したSHの組み合わせ試験と模擬している処理](muse-tests.md)
 
 LinuxのChromeでSHの生成・設定復元・更新・再認証の入力手順を確認しました。GitHub Appの作成とCloudflare配備は模擬応答での試験です。Windows実機、新規アカウントでの配備、実際のChatGPT・SSHログイン、新版のMuseでの通信許可件数、Cargoビルド、VMリセット後の復旧は未確認です。1つの設定で管理できるMuse端末は1台です。
 

@@ -201,9 +201,15 @@ if (cd "$base" && bash /tmp/launcher daemon "$socket" 1:2); then exit 1; fi
   )
   for role in daemon funnel; do
     unit=muse-$role-$run.service
-    for form in legacy previous official muse1; do
-      [[ $role == funnel && $form == previous ]] && continue
-      muse_ts_unit "$role" "$form" > "$dir/$unit"
+    for form in legacy previous official muse1 unmarked on off; do
+      case "$form" in
+        unmarked|on|off)
+          [[ $role == daemon ]] || continue
+          muse_ts_unit daemon '' tok:7e "$form" > "$dir/$unit" ;;
+        *)
+          [[ $role == funnel && $form == previous ]] && continue
+          muse_ts_unit "$role" "$form" > "$dir/$unit" ;;
+      esac
       chmod 644 "$dir/$unit"
       new=$(muse_ts_unit "$role")
       muse_ts_upgrade_unit "$unit" "$role" "$new"$'\n'
@@ -226,19 +232,32 @@ start() {
   for i in {1..80}; do [[ ! -S $socket ]] || break; sleep .05; done
   [[ $(muse_ts_status) == NeedsLogin ]]
 }
+proxy_listening() {
+  grep -Eq '^[[:space:]]*[0-9]+: 0100007F:45CC [^ ]+ 0A ' /proc/net/tcp
+}
 start
+proxy_listening
 [[ /proc/$pid/cwd -ef $base ]]
 muse_ts_cli 1 set --ssh
 muse_ts_register || :
 muse_ts_cli 1 debug prefs | jq -e '.RunSSH and .Hostname=="muse-mcp" and (.CorpDNS|not)' >/dev/null
 kill "$pid"
 wait "$pid"
+printf 'disabled\n' > "$ws/mcp/tools/no-exit"
 start
+if proxy_listening; then exit 1; fi
+[[ -z $(SSH_CONNECTION=fixture; . /run/ssh-bashrc-v2; echo "${https_proxy-}") ]]
 # No profile is committed without control-plane registration. The attempt
 # marker must still prevent submission after restarting an unregistered node.
 [[ -d $base/enrollment ]]
 kill "$pid"
 wait "$pid"
+rm "$ws/mcp/tools/no-exit"
+start
+proxy_listening
+kill "$pid"
+wait "$pid"
+echo tailscale_proxy_toggle=pass
 marker=registration_absent
 ps=fake
 app=fake
