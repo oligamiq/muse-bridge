@@ -1,0 +1,57 @@
+# 困ったとき・設定を変えたいとき
+
+## PCで設定画面が開かない
+
+| 表示・症状 | 確認すること |
+|---|---|
+| `node` が見つからない | [Node.js公式サイト](https://nodejs.org/)で準備を確認し、コマンド入力画面を開き直す |
+| `Cannot find module` と `setup/start.js` が表示される | `setup` と `docs` が両方見えるフォルダで実行したか確認。ZIPの中や `setup` の中からは実行しない |
+| ブラウザで接続できない・起動時のURLを求められる | 設定画面を起動したPCで、最新のURLを `#` 以降も含めて開く。起動し直すたびにURLは変わる |
+| Cloudflareの接続や配備で止まる | 配備先アカウント、`workers.dev` の設定、Worker・KVの編集権限を確認。初回はWranglerの準備があるので認証画面を閉じない |
+| GitHubの連携を確認できない | 個人アカウントで作成を承認し、元のタブで「連携を確認」。作成済みの場合は重複作成する前に[GitHub Apps](https://github.com/settings/apps)を確認 |
+
+## Museに送った後、進んでいるか分からない
+
+`workspace` 内の `muse-hook-status/status.txt` で `checked_at`（最終確認時刻、UTC）と `status` を確認します。見つからないときは `muse-hook-helper-v1-results.txt` に直近20件までの実行結果があります。`silent` は定期実行が応答したという意味です。
+
+| 状況 | 次にすること |
+|---|---|
+| どちらのファイルもない、時刻が更新されない | Museからの登録結果で `muse-hook-helper` が有効か確認。同じものを重複登録しない |
+| `helper_not_found` | `workspace/muse-hook-helper-v1.sh` の場所と名前を確認 |
+| `nonzero_exit` | 準備中にも出ます。`status.txt` の `progress` と `help` を確認 |
+| `reauthentication_required` | 下の再認証手順で新しい一回用キーを使う |
+| `identity_mismatch` | Tailscaleの端末一覧で名前の重複や変更を確認。別端末に誤接続しないため公開が保留されている |
+| `exit_offline` / `exit_unavailable` | 選んだPCの電源・スリープ・Tailscaleの接続と承認、端末名を確認 |
+| `rust=pending` が続く | 先に `egress=ok` が出るか確認。PCがスリープすると取得が中断することがある |
+| `ready` なのにChatGPTで使えない | `…workers.dev/mcp/sh` の末尾、GitHubのユーザー名、プラグインのインストールを確認。`unauthenticated_http=401` は鍵なしの接続を拒否できたという正常な結果で、ChatGPTのログイン成功は別途確認が必要 |
+
+## 通信許可が何度も出る・見逃した
+
+Museは接続先ごとに確認を求めます。`workspace/muse-network.txt` で、`ok` は接続成功、`pending` は未確認、`denied` は権限エラーです。未確認分は合計3回まで試します。通信失敗の原因が許可待ちかどうかは常に判別できるわけではありません。
+
+許可を見逃したらMuseの権限設定を見直し、PCで「この更新で通信確認を最初からやり直す」を選んでSHを更新します。すべての要求を一度に承認する機能はありません。
+
+「DERPの自動測定先」は接続の中継候補を調べる範囲です。「自動」はPCと既知のMuse端末の中継地点を優先し、足りない分を東京・シカゴで補います。「手動」では地域や個別サーバーを選べます。「制限なし」は要求が多くなります。測定先を絞っても、実際の中継やファイルの取得では追加の接続が発生します。
+
+<a id="update"></a>
+## 更新・再認証する
+
+1. 前回と同じPC・同じユーザーで[最新版](https://github.com/oligamiq/muse-installer/archive/refs/heads/main.zip)を展開し、[導入手順](muse-setup.md)の手順3で起動します。
+2. 前回の設定が表示されることを確認します。登録済みなら認証キーは空欄、既存のWorkerを引き続き使う場合は「配備・更新する」をオフにします。**未登録・期限切れ・登録失敗の場合だけ**、新しい一回用キーを入力し「再認証」をオンにします。
+3. SHを生成し、Museの `workspace` にある同名ファイルを置き換えます。登録プロンプトの再送や手動再起動は不要です。次の定期実行後に `checked_at` と `status` を確認します。
+
+PCの `~/.muse-installer` には秘密を含む設定と各回のSHがあります。更新版のSHにもMCP用の鍵が含まれます。共有フォルダには置かないでください。Museの `workspace/.muse-tailscale` は登録状態の保存先です。これを失った場合は再認証が必要です。
+
+## 一時停止・利用終了
+
+- **自動実行だけ止める**：Museで `muse-hook-helper` を無効化します。すでに動いているサービスや外部公開は継続する場合があります。
+- **外部からの接続を止める**：フックを無効化し、[Tailscaleの端末一覧](https://console.tailscale.com/admin/machines)で対象のMuse端末を確認して削除します。ほかのPCを削除しないでください。
+- **連携も解除する**：ChatGPTから追加したプラグインを削除し、Cloudflareの専用WorkerとKV、GitHubの専用GitHub AppまたはOAuth Appを削除します。共有しているものは削除しないでください。
+- **データの扱い**：必要な作業ファイルを先にバックアップします。SHやPCの設定を消しても、Muse側に導入したサービスやツールは自動削除されません。完全アンインストール機能はありません。
+
+<a id="tested"></a>
+## 確認できたことと未確認のこと
+
+LinuxのChromeでSHの生成・設定復元・更新・再認証の入力手順を確認しました。GitHub Appの作成とCloudflare配備は模擬応答での試験です。Windows実機、新規アカウントでの配備、実際のChatGPT・SSHログイン、新版のMuseでの通信許可件数、Cargoビルド、VMリセット後の復旧は未確認です。1つの設定で管理できるMuse端末は1台です。
+
+開発者向け：[Tailscaleフォーク](https://github.com/oligamiq/tailscale-muse) · [OAuthゲートウェイ](https://github.com/oligamiq/muse-oauth-gateway) · [実測記録](muse-network-notes.md)。生成試験は `node setup/test.js`、Linuxでのダミーテンプレート再生成は `bash setup/template.sh` です。

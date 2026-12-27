@@ -7,9 +7,9 @@
 次の手順で、私のMuse環境にBashの永続フックを1件登録してください。
 
 目的：60秒ごとに私が配置する ~/workspace/muse-hook-helper-v1.sh を実行します。
-このSHはsystemdを使用し、Tailscale SSH、exit node経由のHTTPプロキシ、
-DynamicUserで動くDesktop Commander MCP、FunnelによるMCPのインターネット公開、
-Rustの導入と復旧を行います。MCPはコマンドを実行できます。
+このSHはsystemdを使い、私が選択した機能を起動・復旧します。選択肢には
+Tailscale SSH、exit node経由のHTTPプロキシ、DynamicUserで動くDesktop Commander MCP、
+FunnelによるMCPのインターネット公開、Rustの導入があります。MCPはコマンドを実行できます。
 通信許可は私が判断します。権限や既存の設定を勝手に変更しないでください。
 SHには認証情報が含まれます。秘密やSH本文を会話やログに出さないでください。
 必要な確認ができない場合は作業を止め、理由を報告してください。

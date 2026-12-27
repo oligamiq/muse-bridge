@@ -1,73 +1,98 @@
 # Muse Installer
 
-手元のPCで設定し、Museに転送するファイルは `muse-hook-helper-v1.sh` 1本です。
-SSH専用、tailnet内のMCP、ChatGPTからのOAuth接続を選べます。Museの永続フック、systemd、外部接続と公開機能の利用が許可されている環境で使用してください。
+たとえば、ChatGPTに「Museに置いた原稿を読んで、見出しの一覧を別のファイルに保存して」と頼めます。自分でPCからMuseに接続して、プログラムを実行することもできます。
 
-## 最短の手順
+このガイドでは、PCで設定し、Museにファイルを1つ渡して、最初の作業ができるところまで確認します。**Museでコマンドを手入力する必要はありません。**
 
-1. PCに [Node.js 24 LTS](https://nodejs.org/) と [Tailscale](https://tailscale.com/download) を導入し、Tailscaleにログインします。WindowsでもSH生成用のBashやWSLは不要です。
-2. [ZIP](https://github.com/oligamiq/muse-installer/archive/refs/heads/main.zip) を展開し、そのフォルダで `node setup/start.js` を実行。表示された `http://127.0.0.1:…/#…` をPCのブラウザで開きます。URLはこのセッション専用です。作業後はCtrl+Cで終了します。
-3. SSHだけなら「MCP」を外します。既存機器と重複しない端末名を選び、PCで [TailscaleのKeys](https://login.tailscale.com/admin/settings/keys) を開きます。「Generate auth key」で **Reusable・Ephemeralを両方オフ** にして発行し、`tskey-auth-` で始まるキーをセットアップ画面に貼り付けます。端末承認が必須の環境では権限のある管理者に事前承認済みキーを依頼してください。Tailscale SSHには接続元と対象ユーザーを許可するSSHルールが必要です。
-4. 必要な機能を選び「設定を保存してSHを生成」。画面に表示されたPC側のファイルをMuseの `~/workspace/` 直下にアップロードします。SHをチャット本文や公開リポジトリに貼らないでください。
-5. 「登録プロンプトをコピー」を押し、初回だけMuseに送信します。[プロンプト全文](docs/muse-hook-registration-prompt.md) も参照できます。60秒間隔の永続フックで、自動実行されます。既存の同じフックは重複登録しません。
-6. Museの `~/workspace/muse-network.txt` と許可カードを照合し、接続先を確認して必要な通信を許可します。進捗は `~/workspace/muse-hook-status/status.txt`、直近20回の実行結果は `~/workspace/muse-hook-helper-v1-results.txt` です。`ready` の後も `egress` と `rust` は別に確認してください。
+## 1. どこからMuseを使いますか？
 
-**更新時**：登録済みなら認証キー欄は空欄にします。旧版で設定だけ保存し、端末登録を完了していない場合は「再認証」を選んで新しい一回用キーを入力してください。認証キーは生成SHに含まれ、設定ファイルには保存されません。
-
-## CloudflareとGitHubを連携してChatGPTから使う
-
-1. PCのTailscaleアプリにログインし、セットアップのDNSサフィックスを確認。MCPとFunnelを選びます。tailnetのHTTPSと対象端末のFunnel、Cloudflareの `workers.dev` を有効にしてください。
-2. 「Workerを配備」を選び「Cloudflareに接続」。Wranglerのブラウザ認証を完了し、複数アカウントがあれば配備先を選んで再度接続します。
-3. 「GitHubで作成を承認」を押し、個人アカウントで非公開GitHub Appを作成します。認証後にセットアップに戻り「連携を確認」。表示されたユーザーだけがログインできます。30分以内に生成してください。
-4. 生成時にKVとWorkerを配備します（利用量に応じて課金あり）。MCP上流キーとCookie暗号鍵はPCで自動生成します。通常のSH更新では配備のチェックを外し、既存の設定を再利用します。GitHub Appの新規作成を繰り返す必要はありません。
-
-**手持ちのキーを使う場合**：CloudflareはAccount IDとWorker・KV編集権限のあるAPIトークン、GitHubは表示されたURLを設定した[OAuth App](https://github.com/settings/applications/new)のClient ID・Secretとユーザー名を使えます。MCPの鍵の手動指定は初回のみです。
-
-## 機能ごとの準備
-
-- **SSHだけ**：Cloudflare・GitHubは不要です。PCから `tailscale ssh root@端末名`（rootログインが許可されている場合）。MCP、Desktop Commander、npmパッケージを取得しません。
-- **非公開MCP**：Tailscale HTTPSを有効にします。Serve経由の `https://端末名.tailnet名.ts.net/mcp` に接続し、`X-API-Key` にPC側の `settings.local.json` の `upstream` を指定できるクライアントを使用します。MCPにはファイル操作とコマンド実行の権限があります。
-- **ChatGPT**：生成後に表示された `https://…workers.dev/mcp/sh` を登録しOAuthを選びます。Funnel URL自体も上流キーでインターネットから直接利用可能です。上流キーの取り扱いに注意してください。
-- **Exit node**：既存のPCでexit nodeの広告を有効にし、管理画面で承認後に画面を再読込。自動検出できなければPCのTailscale IPv4と完全なDNS名を入力します。PCを起動しておいてください。MCPとSSHのBashにHTTP(S)プロキシを設定します。プロキシを無視するツールやUDPの通信は対象外です。VM全体のルートは変更しません。VM内の別プロセスもローカルプロキシを明示指定すると利用できます。
-- **Rust**：取得にはexit nodeが必要です。Rust 1.88.0、Cargoと標準ライブラリ、必要ならZigを別ジョブで取得します。完了前でもMCPを使用できます。無効にしても既存のツールやデータは削除しません。
-
-## 接続許可と地域
-
-MuseのWeb版の Settings → Permissions → Manage permissions → Direct network protocols で、必要に応じて Other TCP connections と External DNS lookups を有効にします。Other UDP traffic は不要です。許可は利用者が決定します。
-
-自動選択はPCと同名Muse端末の既知の中継地点を優先し、足りない分を東京・シカゴで補います。初回はMuseの所在地を推測できないため、手動で地域全体または個別サーバーを選べます。制限なしは大量の要求が発生し得ます。tailnet共通の設定は変更しません。
-
-起動時に制御・認証と選択したDERPのIPv4候補を一覧化し、別ジョブで並行して接続確認します。443は証明書を検証し、80は対応ノードにTCP接続のみ行います。`ok` は接続成功、`pending` は未確認、`denied` はOSの権限エラーです。未確認分は次回以降に合計3回まで試行。許可の見逃しは「通信確認を最初からやり直す」を選んでSHを再生成します。Muse側が拒否を記憶している場合は先に権限を見直してください。
-
-**これは許可カードを一枚に統合する機能ではありません。** Museが実際に表示する回数・時刻と、許可が保存されたかは取得できません。制御サーバーの複数IP、IPv6、他地域との実中継、Funnel、配布物の取得などで追加要求が発生します。自動測定先と実際の中継先は異なります。
-
-## ファイルの場所と復旧
-
-| 用途 | MCP | Muse・SSH（root） |
+| やりたいこと | このガイドで選ぶコース | 先に確認すること |
 |---|---|---|
-| プロジェクト | `/mnt/mcp/work` | `~/workspace/mcp/work`（Muse）、`/home/hatch/workspace/mcp/work`（SSH） |
-| Cargoキャッシュ | `/mnt/mcp/rust/cargo` | `/home/hatch/workspace/mcp/rust/cargo` |
+| ChatGPTにファイルの整理やプログラムの実行を頼みたい | **A：ChatGPT** | [ChatGPTのプラグイン画面](https://chatgpt.com/plugins)で独自のMCPサーバーを追加できること |
+| 自分のPCのターミナルからMuseでコマンドを実行したい | **B：ターミナル** | TailscaleでMuseへのSSHログインが許可されていること |
+| 手元のAIアプリから、インターネットに公開せずにMuseのファイルを扱いたい | **C：別のアプリ** | アプリがリモートMCPと `X-API-Key` という認証項目に対応していること |
 
-MCPは非rootです。HOMEと `/tmp` は一時的です。MCPの初期応答にも保存先を含めます。`setfacl` が利用できる場合、work直下に作る通常ファイルにはMCP用のアクセス権を継承させます。移動した既存ファイルや0600指定のアップロードはMCPが編集できない場合があります。端末のリセットをまたぐ保存はMuseのworkspaceの保持に依存します。
+MCPはAIアプリからファイル操作やコマンド実行を頼むための仕組みです。AとCは接続先の公開範囲が違います。どちらもBと併用できます。**Bだけで始めた後に同じ設定にMCPを追加することはできません。** 両方使う予定なら最初からAまたはCにBを追加してください。
 
-PC側の `~/.muse-installer` は設定・上流キーと各回の生成SHを含みます。共有フォルダや公開バックアップに置かないでください。更新時は同じPCで再生成し、SHだけを差し替えます。端末登録状態は `~/workspace/.muse-tailscale` に保存されます。通常更新時のSHはキーを含まないので、登録状態を失った場合は再認証が必要です。既存の別ビルダーの利用者は、元のキーと構成を保持するため、元の `generate_muse_hook_helper.sh` を利用してください。
+> **Aを選ぶ前に**：インターネットから届く接続先を作ります。GitHubで本人確認をするほか、専用の鍵を持つ人は直接アクセスできます。ファイルの読み書きやコマンド実行ができるので、生成ファイルや鍵を他人に渡さないでください。
 
-| 症状 | 対処 |
+## 2. PCで準備するもの
+
+- **全員**：[Node.js 24 LTS](https://nodejs.org/) と [Tailscale](https://tailscale.com/download)。公式の案内に従って準備し、PCでTailscaleにログインしてください。
+- **Aだけ**：[Cloudflare](https://dash.cloudflare.com/) と [GitHubの個人アカウント](https://github.com/)。Cloudflareはプランと利用量によって料金が発生します。ChatGPTで使える機能は契約や組織の設定により異なります。
+- **Muse側**：ファイルを `workspace` に置けること、定期実行と外部への通信が許可されていることが必要です。Aでは外部公開の許可も確認してください。
+
+**Museでライブラリをダウンロードしたい、またはRustのプログラムをビルドしたい場合**は、先に[ダウンロードとRustの準備](docs/muse-work.md#download)を確認してください。すでにあるファイルを読むだけなら次へ進めます。
+
+## 3. PCで設定画面を開く
+
+[最新版のZIPをダウンロード](https://github.com/oligamiq/muse-installer/archive/refs/heads/main.zip)して展開します。`setup` と `docs` の両方が見えるフォルダを開いてください。`setup` の中には入りません。
+
+| PC | このフォルダでコマンドを入力するには |
 |---|---|
-| `helper_not_found` | ファイル名とworkspace直下への配置を確認 |
-| `nonzero_exit` | 準備中も発生します。status.txtの `progress` を確認 |
-| `reauthentication_required` | 新しい一回用キーを入力し「再認証」を選んで再生成。重複端末名に注意 |
-| `identity_mismatch` | 保存したDNS名と現在の端末名を管理画面で確認。別の端末には自動で切り替えません |
-| `exit_offline` / `exit_unavailable` | PCの起動・広告・承認と選択したIPとDNS名を確認 |
-| `rust=pending` | `egress=ok` と取得完了を待つ |
-| `unauthenticated_http=401` | 公開先が未認証要求を拒否したという正常な結果。OAuthログイン成功とは別です |
+| Windows | エクスプローラー上部のアドレスバーをクリックし、`cmd` と入力して Enter |
+| macOS | 「ターミナル」を開き、`cd` と半角スペースを入力。Finderから展開したフォルダをターミナルにドラッグして Return |
+| Linux | ファイル管理画面の何もない場所を右クリックし「端末で開く」。項目がなければmacOSと同じように `cd` で移動 |
 
-フックの無効化は定期実行を止めます。既に動作中のサービスや公開先は自動削除されません。停止が必要な場合はTailscaleで端末を無効化し、Cloudflare側で専用WorkerとKV、GitHub側でOAuth Appを削除してください。
+開いた画面に次の1行を貼り付け、Enterを押します。
 
-## 検証範囲
+```text
+node setup/start.js
+```
 
-GitHub Appの作成・Cloudflare配備は模擬応答で検証。各サービスでの新規連携は未確認です。
+`http://127.0.0.1:` から始まるURLを末尾までコピーし、**同じPC**のブラウザで開きます。「Muse セットアップ」が表示されたら成功です。URLは共有せず、作業が終わるまでコマンドを入力した画面は開いておきます。
 
-Linux上のChromeでの生成、設定復元、実バイナリの閉域試験、Workerの認可・中継試験を実施。Windows実機、新版のMuse上での許可カード件数、実際のSSH・OAuthログイン、実機のCargoビルド、VMリセットは未確認です。SSH専用とMCPありの変更には新規の構成が必要です。複数VMの同時管理には対応していません。
+## 4. PCで使い方を選ぶ
 
-開発者向け：`node setup/test.js`、Linuxでは `bash setup/template.sh` でダミー入力からテンプレートを再生成できます。[Worker](https://github.com/oligamiq/muse-oauth-gateway) と [Tailscale](https://github.com/oligamiq/tailscale-muse) のソースも公開しています。[通信環境メモ](docs/muse-network-notes.md)・[ライセンス](LICENSE)・[第三者資材](NOTICE) を参照してください。
+「1　機能と端末」で、端末名はほかの機器と重複しなければ `muse-mcp` のままで構いません。次の表で自分の列を上から確認します。
+
+| 画面の項目 | A：ChatGPT | B：ターミナルだけ | C：別のアプリ |
+|---|---|---|---|
+| Tailscale SSH | Bも使うならオン | オン | Bも使うならオン |
+| Desktop Commander MCP | オン | オフ | オン |
+| Funnelでインターネット公開 | オン | オフ | オフ |
+
+1. 「Tailscaleで一回用の認証キーを発行」から[管理画面](https://login.tailscale.com/admin/settings/keys)を開きます。PCと同じアカウントか確認します。
+2. **Generate auth key** で **Reusable** と **Ephemeral** を両方オフにして発行します。端末承認が必要な組織では管理者に事前承認済みのキーを依頼してください。
+3. `tskey-auth-` から始まる文字列を「Tailscale認証キー」に貼り付けます。「MCPの鍵を自動生成せず、自分で指定する」はオフのままで構いません。
+4. 「2　ネットワークと開発環境」では通常、Exit nodeは「使用しない」、Rustはオフ、中継地点を選ぶDERPは「自動」のままで進めます。
+5. **A・C**は「tailnet DNSサフィックス」に `…ts.net` が入っていることを確認します。空欄ならPCのTailscaleに接続し「接続情報を再取得」を押します。[TailscaleのDNS画面](https://console.tailscale.com/admin/dns)で **HTTPS Certificates** が有効か確認してください。共有環境で無効なら管理者に相談してください。
+
+**Aの人はここで[CloudflareとGitHubを接続](docs/muse-chatgpt.md#prepare)してから**次へ進みます。B・Cの人はそのまま次へ進んでください。
+
+## 5. PCからMuseへファイルを1つ渡す
+
+1. **PCの設定画面**で「設定を保存してSHを生成」を押します。SHはMuseに実行してほしい作業をまとめたファイルです。PCで実行する必要はありません。
+2. 「登録」の先頭に表示されるのが保存場所です。Museでファイルを選ぶとき、Windowsではファイル名欄にこのパス全体を貼り付けられます。macOSではファイル選択画面で `⌘ + Shift + G` を押してパスを入力します。
+3. **Museのファイル転送機能**で、作業用フォルダ `workspace` を転送先にして `muse-hook-helper-v1.sh` だけをアップロードします。ZIPや `build-…` フォルダごと送らないでください。
+
+```text
+workspace/
+└── muse-hook-helper-v1.sh
+```
+
+ファイル名に `(1)` や `.txt` が付いていないことを確認します。**ファイルの中身はチャットに貼らないでください。** 次に貼るのは登録用の文章です。
+
+## 6. Museに自動実行を頼む
+
+1. MuseのWeb版で **Settings → Permissions → Manage permissions → Direct network protocols** を開きます。必要な **Other TCP connections** と **External DNS lookups** が許可されているか確認します。
+2. PCの設定画面で「登録プロンプトをコピー」を押し、[登録用の文章](docs/muse-hook-registration-prompt.md)を確認してMuseのチャットに送ります。初回だけで構いません。
+3. Museから「有効化」の結果が返ったら、約1分ごとに準備が進みます。通信許可が表示されたら、PCの「通信許可の候補一覧」と接続先を照合します。追加の通信もあるため、用途が分からない要求は承認を保留してください。
+4. Museの `workspace` → `muse-hook-status` → `status.txt` を開きます。`downloading` は取得中です。`checked_at` が更新されていれば、次の実行を待ちます。
+
+**`status=ready` になったら、次の手順で実際に接続します。** 自動実行の登録完了と、接続の準備完了は別です。
+
+## 7. 最初の作業を試す
+
+- **A**：[ChatGPTに接続先を登録して、ファイル一覧を頼む](docs/muse-chatgpt.md#connect)
+- **B**：[PCからログインして、作業フォルダを開く](docs/muse-work.md#terminal)
+- **C**：[手元のアプリに接続先と鍵を設定する](docs/muse-work.md#private)
+
+接続先を登録したら、PCで `node setup/start.js` を実行した画面に戻り、Ctrl+Cで設定画面を終了できます。ダウンロード用に指定したPCは、通信中は起動したままにしてください。
+
+## 使い始めてから
+
+- [MuseとChatGPTで同じファイルを編集する・次回も使える場所に保存する](docs/muse-work.md#files)
+- [接続できない・許可を見逃した・更新したい・利用をやめたい](docs/muse-help.md)
+- [確認できたことと未確認のこと](docs/muse-help.md#tested) · [通信環境の実測記録](docs/muse-network-notes.md)
+- [ライセンス](LICENSE) · [第三者資材](NOTICE)
