@@ -17,7 +17,7 @@
 | 状況 | 次にすること |
 |---|---|
 | どちらのファイルもない、時刻が更新されない | Museからの登録結果で `muse-hook-helper` が有効か確認。同じものを重複登録しない |
-| `helper_not_found` | `workspace/muse-hook-helper-v1.sh` の場所と名前を確認 |
+| `helper_not_found` | アップロード前は正常な配置待ち。アップロード後も次の定期実行で同じ表示が続く場合は `workspace/muse-hook-helper-v1.sh` の場所と名前を確認 |
 | `nonzero_exit` | 準備中にも出ます。`status.txt` の `progress` と `help` を確認 |
 | `reauthentication_required` | 下の再認証手順で新しい一回用キーを使う |
 | `identity_mismatch` | Tailscaleの端末一覧で名前の重複や変更を確認。別端末に誤接続しないため公開が保留されている |

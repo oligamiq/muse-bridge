@@ -62,24 +62,26 @@ node setup/start.js
 
 **Aの人はここで[CloudflareとGitHubを接続](muse-chatgpt.md#prepare)してから**次へ進みます。B・Cの人はそのまま次へ進んでください。
 
-## 5. PCからMuseへファイルを1つ渡す
+## 5. PCでSHを生成し、Museに自動実行を登録する
 
 1. **PCの設定画面**で「設定を保存してSHを生成」を押します。SHはMuseに実行してほしい作業をまとめたファイルです。PCで実行する必要はありません。
-2. 「登録」の先頭に表示されるのが保存場所です。Museでファイルを選ぶとき、Windowsではファイル名欄にこのパス全体を貼り付けられます。macOSではファイル選択画面で `⌘ + Shift + G` を押してパスを入力します。
-3. **Museのファイル転送機能**で、作業用フォルダ `workspace` を転送先にして `muse-hook-helper-v1.sh` だけをアップロードします。ZIPや `build-…` フォルダごと送らないでください。
+2. MuseのWeb版で **Settings → Permissions → Manage permissions → Direct network protocols** を開き、**Other TCP connections** と **External DNS lookups** が許可されているか確認します。
+3. 初回は、Museの `workspace` に同名の古いSHが残っていないことを確認します。PCの設定画面で「登録プロンプトをコピー」を押し、[登録用の文章](muse-hook-registration-prompt.md)を確認してMuseのチャットに送ります。**SHには秘密が含まれるため、中身をチャットに貼らないでください。**
+4. Museから自動実行を有効にしたとの報告が届いたら、手順6へ進みます。この時点の `helper_not_found` はファイルの到着を待っている状態です。再登録は不要です。
 
-```text
-workspace/
-└── muse-hook-helper-v1.sh
-```
+すでに自動実行が有効な場合は、登録用の文章を送らずに[更新手順](muse-help.md#update)に従ってください。
 
-ファイル名に `(1)` や `.txt` が付いていないことを確認します。**ファイルの中身はチャットに貼らないでください。** 次に貼るのは登録用の文章です。
+## 6. MuseにSHをアップロードして起動を確認する
 
-## 6. Museに自動実行を頼む
+1. PCの設定画面で「登録」の先頭に表示された保存場所を確認します。Museでファイルを選ぶとき、Windowsではファイル名欄にこのパス全体を貼り付けられます。macOSではファイル選択画面で `⌘ + Shift + G` を押してパスを入力します。
+2. **Museのファイル転送機能**で、作業用フォルダ `workspace` を転送先にして `muse-hook-helper-v1.sh` だけをアップロードします。ZIPや `build-…` フォルダごと送らないでください。ファイル名に `(1)` や `.txt` が付いていないことを確認します。
 
-1. MuseのWeb版で **Settings → Permissions → Manage permissions → Direct network protocols** を開きます。必要な **Other TCP connections** と **External DNS lookups** が許可されているか確認します。
-2. PCの設定画面で「登録プロンプトをコピー」を押し、[登録用の文章](muse-hook-registration-prompt.md)を確認してMuseのチャットに送ります。初回だけで構いません。
-3. Museから「有効化」の結果が返ったら、約1分ごとに準備が進みます。通信許可が表示されたら、PCの「通信許可の候補一覧」と接続先を照合します。追加の通信もあるため、用途が分からない要求は承認を保留してください。
+   ```text
+   workspace/
+   └── muse-hook-helper-v1.sh
+   ```
+
+3. 次の定期実行（約1分ごと）で準備が始まります。通信許可が表示されたら、PCの「通信許可の候補一覧」と接続先を照合します。追加の通信もあるため、用途が分からない要求は承認を保留してください。
 4. Museの `workspace` → `muse-hook-status` → `status.txt` を開きます。`downloading` は取得中です。`checked_at` が更新されていれば、次の実行を待ちます。
 
 **`status=ready` になったら、次の手順で実際に接続します。** 自動実行の登録完了と、接続の準備完了は別です。
