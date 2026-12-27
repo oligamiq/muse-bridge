@@ -36,9 +36,7 @@ export function build(cfg, map, device, key) {
   if (typeof exitIP !== 'string' || typeof exitName !== 'string' || (exitIP || exitName) &&
     (!isIPv4(exitIP) || !/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(exitIP) ||
      !/^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net$/.test(exitName))) throw Error('exit nodeのIPとDNS名を確認してください')
-  const login_mode=cfg.loginMode ?? 'key'
-  if (!['browser','key'].includes(login_mode) || (login_mode==='browser' && (device || reauth)) ||
-      typeof device !== 'string' || (device && !/^tskey-auth-[A-Za-z0-9_-]+$/.test(device)) ||
+  if (typeof device !== 'string' || (device && !/^tskey-auth-[A-Za-z0-9_-]+$/.test(device)) ||
       (!device && reauth) || !/^[a-f0-9]{64}$/.test(key)) throw Error('認証キーを確認してください')
   const valid = new Set(map.flatMap(r => [r.code, ...r.nodes.map(n => `${r.code}:${n.name}`)]))
   if (typeof regions !== 'string' || !/^[a-z0-9,:]{1,1024}$/.test(regions) ||
@@ -46,7 +44,7 @@ export function build(cfg, map, device, key) {
   const endpoints = destinations(map, regions)
   const template = fs.readFileSync(new URL('template.txt', import.meta.url),'utf8').replaceAll('\r\n','\n')
   let body = gunzipSync(Buffer.from(template.split('\n').filter(x => x.startsWith('#|')).map(x => x.slice(2)).join(''),'base64')).toString()
-  const vars = { host, regions, ssh, mcp, funnel, rust, reauth, login_mode, retry:cfg.retry || '0', region_map: b64(JSON.stringify(map)),
+  const vars = { host, regions, ssh, mcp, funnel, rust, reauth, retry:cfg.retry || '0', region_map: b64(JSON.stringify(map)),
     device_key: device ? b64(device + '\n') : '', prepared_upstream: b64(key + '\n'),
     egress_exit_ip: exitIP, egress_exit_name: exitName }
   for (const [name, value] of Object.entries(vars)) {

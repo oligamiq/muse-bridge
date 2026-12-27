@@ -244,25 +244,6 @@ ps=fake
 app=fake
 dir=/run
 backend=NeedsLogin
-(
-  auth=''
-  muse_ts_cli(){
-    case $2 in
-      status) printf '{"BackendState":"NeedsLogin","AuthURL":"%s"}\n' "$auth" ;;
-      up) [[ $* != *auth-key* ]] && touch /tmp/browser-request ;;
-    esac
-  }
-  file=$HOME/workspace/muse-tailscale-login.txt
-  if muse_ts_browser_login; then exit 1; fi
-  [[ -e /tmp/browser-request && ! -e $file ]]
-  auth=https://example.org/a/fixture
-  if muse_ts_browser_login; then exit 1; fi
-  [[ ! -e $file ]]
-  auth=https://login.tailscale.com/a/fixture
-  muse_ts_browser_login > /tmp/browser-output
-  [[ ! -s /tmp/browser-output && $(stat -c %a "$file") == 600 && $(<"$file") == "$auth" ]]
-  echo browser_login_file=pass
-)
 muse_ts_service() { touch "/tmp/$2"; }
 muse_ts_status() { echo "$backend"; }
 muse_rust_tick() { muse_rust_status=pending; }
@@ -302,7 +283,6 @@ muse_ts_denied() { [[ $deny == yes ]]; }
 status=$HOME/workspace/muse-hook-status/status.txt
 muse_ts_tick || [[ $? == 2 ]]
 grep -q reauthentication_required "$status"
-[[ ! -e $HOME/workspace/muse-tailscale-login.txt ]]
 [[ ! -e /tmp/unexpected ]]
 backend=muse-mcp.demo.ts.net
 deny=no

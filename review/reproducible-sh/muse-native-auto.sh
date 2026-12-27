@@ -332,8 +332,6 @@ muse_auto_note() {
     case $5 in ok|unavailable) printf "path_sync=%s\n" "$5" >> "$temp" ;; esac
     if [[ $6 == yes ]]; then
       case "$phase $raw_detail" in
-        *browser_login_required*) help="workspace/muse-tailscale-login.txt のURLを自分のブラウザで開き、端末名と接続先を確認して承認してください。URLは共有しないでください。" ;;
-        *login_link_pending*) help="TailscaleのログインURLを取得中です。通信許可を確認して次回の実行をお待ちください。" ;;
         *reauthentication_required*|*enrollment_pending_or_failed*) help="Tailscale登録を確認。失敗時は新しい一回用キーと再認証を選びSHを再生成してください。" ;;
         *identity_mismatch*|*offline_or_dns_name_mismatch*) help="Tailscaleの端末名、重複登録、オンライン状態を確認してください。" ;;
         *exit_offline*) help="選択したexit nodeのPCを起動してください。" ;;

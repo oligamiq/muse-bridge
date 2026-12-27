@@ -345,31 +345,6 @@ muse_ts_status() {
   ' "${muse_host-muse-mcp}" 2>/dev/null
 }
 
-# Only the private workspace file may contain the short-lived authorization
-# link. Never send it through the status writer, hook output or command line.
-muse_ts_browser_login() (
-  set +x
-  umask 077
-  local ssh=--ssh tmp link= file=$HOME/workspace/muse-tailscale-login.txt
-  [[ $muse_ssh == yes ]] || ssh=--ssh=false
-  [[ ! -L $file && ( ! -e $file || ( -f $file && $(stat -c %u:%a:%h "$file") == "$EUID:600:1" ) ) ]] || return 1
-  # The control client can receive its URL after the bounded up command exits.
-  link=$(muse_ts_cli 0.8 status --json | node --input-type=module -e '
-    import fs from "node:fs"
-    const s=JSON.parse(fs.readFileSync(0,"utf8"))
-    if (s.BackendState==="NeedsLogin" && /^https:\/\/login\.tailscale\.com\/a\/[A-Za-z0-9_-]{6,256}$/.test(s.AuthURL)) console.log(s.AuthURL)
-  ' 2>/dev/null) || return 1
-  if [[ -z $link ]]; then
-    rm -f -- "$file"
-    muse_ts_cli 3 up --json "$ssh" --hostname="$muse_host" --accept-dns=false \
-      --accept-routes=false --timeout=2s >/dev/null || :
-    return 1
-  fi
-  tmp=$(mktemp "$file.XXXXXXXX") || return 1
-  trap 'rm -f -- "$tmp"' EXIT
-  printf '%s\n' "$link" > "$tmp" && mv -T "$tmp" "$file"
-)
-
 muse_ts_register() {
   [[ -n $muse_device_key ]] || return 1
   # Reserve the single attempt before contacting control. Never issue a
@@ -664,15 +639,8 @@ muse_ts_tick() (
   muse_ts_ssh_env || wait_ts ssh_environment_failed
   muse_ts_service "$daemon" daemon || { rc=$?; wait_ts "daemon_start=$rc"; }
   dns=$(muse_ts_status) || wait_ts local_api_unavailable
-  if [[ $dns != NeedsLogin || ${muse_login_mode-key} != browser ]]; then
-    rm -f -- "$HOME/workspace/muse-tailscale-login.txt" 2>/dev/null || :
-  fi
   case $dns in
     NeedsLogin)
-      if [[ ${muse_login_mode-key} == browser ]]; then
-        muse_ts_browser_login || wait_ts login_link_pending
-        wait_ts browser_login_required
-      fi
       [[ -n $muse_device_key ]] || wait_ts reauthentication_required
       [[ $muse_reauth == yes || ( ! -e $base/enrollment && ! -e $base/identity ) ]] || wait_ts reauthentication_required
       muse_ts_register || wait_ts enrollment_pending_or_failed

@@ -56,8 +56,8 @@ async function action(route, input) {
   }
   if (route === '/github/status') return gh?.identity()??{}
   if (route !== '/generate') throw Error('route')
-  const {host,ssh,mcp,funnel,rust,exitIP,exitName,tailnet,selection,reauth,loginMode} = input
-  if (!['browser','key'].includes(loginMode)) return {error:'Tailscaleの登録方法を選んでください。'}
+  const {host,ssh,mcp,funnel,rust,exitIP,exitName,tailnet,selection,reauth} = input
+  if (!input.device && (!state.config || reauth)) return {error:'初回登録・再認証にはTailscaleの新しい一回用キーを入力してください。'}
   if (funnel && input.publish && input.githubMode==='link') {
     const creds=gh?.credentials()
     if (!creds || input.github!==creds.github || input.client!==creds.client) return {error:'GitHubでアプリ作成を承認してから、連携を確認してください。'}
@@ -66,8 +66,7 @@ async function action(route, input) {
   const {github,client}=input
   const regions=selection==='auto' ? recommend(map,status,host) : selection
   const retry=input.retry ? random(8) : state.config?.retry || '0'
-  const cfg={host,ssh,mcp,funnel,rust,exitIP,exitName,tailnet,github,client,selection,regions,reauth,retry,loginMode}
-  if (loginMode==='key' && !input.device && !state.config) return {error:'一回用キーを入力するか、ブラウザ連携を選択してください。'}
+  const cfg={host,ssh,mcp,funnel,rust,exitIP,exitName,tailnet,github,client,selection,regions,reauth,retry}
   if (input.customKeys) {
     if (state.config || state.resource) return {error:'更新時は保存済みの上流キーを使用してください。'}
     if (!/^[a-f0-9]{64}$/.test(input.upstream??'') ||
@@ -103,7 +102,7 @@ async function action(route, input) {
   state.upstream=upstream
   state.config={...cfg,reauth:false}
   save()
-  return {output,regions,loginMode,resource:funnel?state.resource:null,
+  return {output,regions,resource:funnel?state.resource:null,
     privateURL:mcp&&!funnel?`https://${host}.${tailnet||'<tailnet>.ts.net'}/mcp`:null,
     endpoints:result.endpoints, ssh:ssh?`tailscale ssh root@${host}`:null}
 }

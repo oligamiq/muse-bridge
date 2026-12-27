@@ -7,21 +7,21 @@ SSH専用、tailnet内のMCP、ChatGPTからのOAuth接続を選べます。Muse
 
 1. PCに [Node.js 24 LTS](https://nodejs.org/) と [Tailscale](https://tailscale.com/download) を導入し、Tailscaleにログインします。WindowsでもSH生成用のBashやWSLは不要です。
 2. [ZIP](https://github.com/oligamiq/muse-installer/archive/refs/heads/main.zip) を展開し、そのフォルダで `node setup/start.js` を実行。表示された `http://127.0.0.1:…/#…` をPCのブラウザで開きます。URLはこのセッション専用です。作業後はCtrl+Cで終了します。
-3. SSHだけなら「MCP」を外します。既存機器と重複しない端末名を選び、Tailscaleは「ブラウザで連携」のまま進めます。Tailscale SSHにはtailnetで接続元と対象ユーザーを許可するSSHルールが必要です。
+3. SSHだけなら「MCP」を外します。既存機器と重複しない端末名を選び、PCで [TailscaleのKeys](https://login.tailscale.com/admin/settings/keys) を開きます。「Generate auth key」で **Reusable・Ephemeralを両方オフ** にして発行し、`tskey-auth-` で始まるキーをセットアップ画面に貼り付けます。端末承認が必須の環境では権限のある管理者に事前承認済みキーを依頼してください。Tailscale SSHには接続元と対象ユーザーを許可するSSHルールが必要です。
 4. 必要な機能を選び「設定を保存してSHを生成」。画面に表示されたPC側のファイルをMuseの `~/workspace/` 直下にアップロードします。SHをチャット本文や公開リポジトリに貼らないでください。
 5. 「登録プロンプトをコピー」を押し、初回だけMuseに送信します。[プロンプト全文](muse-hook-registration-prompt.md) も参照できます。60秒間隔の永続フックで、自動実行されます。既存の同じフックは重複登録しません。
 6. Museの `~/workspace/muse-network.txt` と許可カードを照合し、接続先を確認して必要な通信を許可します。進捗は `~/workspace/muse-hook-status/status.txt`、直近20回の実行結果は `~/workspace/muse-hook-helper-v1-results.txt` です。`ready` の後も `egress` と `rust` は別に確認してください。
 
-7. 初回のブラウザ連携では、Museの `~/workspace/muse-tailscale-login.txt` にあるURLを自分のブラウザで開き、端末名とtailnetを確認して承認します。URLをチャットに貼らないでください。ファイルは承認後のフックで削除されます。
+**更新時**：登録済みなら認証キー欄は空欄にします。旧版で設定だけ保存し、端末登録を完了していない場合は「再認証」を選んで新しい一回用キーを入力してください。認証キーは生成SHに含まれ、設定ファイルには保存されません。
 
-## キーを入力せずにChatGPTと連携する
+## CloudflareとGitHubを連携してChatGPTから使う
 
 1. PCのTailscaleアプリにログインし、セットアップのDNSサフィックスを確認。MCPとFunnelを選びます。tailnetのHTTPSと対象端末のFunnel、Cloudflareの `workers.dev` を有効にしてください。
 2. 「Workerを配備」を選び「Cloudflareに接続」。Wranglerのブラウザ認証を完了し、複数アカウントがあれば配備先を選んで再度接続します。
 3. 「GitHubで作成を承認」を押し、個人アカウントで非公開GitHub Appを作成します。認証後にセットアップに戻り「連携を確認」。表示されたユーザーだけがログインできます。30分以内に生成してください。
 4. 生成時にKVとWorkerを配備します（利用量に応じて課金あり）。MCP上流キーとCookie暗号鍵はPCで自動生成します。通常のSH更新では配備のチェックを外し、既存の設定を再利用します。GitHub Appの新規作成を繰り返す必要はありません。
 
-**手持ちのキーを使う場合**：各サービスで個別に切り替えられます。Tailscaleは[再利用不可・非ephemeralのキー](https://login.tailscale.com/admin/settings/keys)、CloudflareはAccount IDとWorker・KV編集権限のあるAPIトークン、GitHubは表示されたURLを設定した[OAuth App](https://github.com/settings/applications/new)のClient ID・Secretとユーザー名を使います。MCPの鍵の手動指定は初回のみです。
+**手持ちのキーを使う場合**：CloudflareはAccount IDとWorker・KV編集権限のあるAPIトークン、GitHubは表示されたURLを設定した[OAuth App](https://github.com/settings/applications/new)のClient ID・Secretとユーザー名を使えます。MCPの鍵の手動指定は初回のみです。
 
 ## 機能ごとの準備
 
@@ -56,8 +56,7 @@ PC側の `~/.muse-installer` は設定・上流キーと各回の生成SHを含�
 |---|---|
 | `helper_not_found` | ファイル名とworkspace直下への配置を確認 |
 | `nonzero_exit` | 準備中も発生します。status.txtの `progress` を確認 |
-| `browser_login_required` | Museの `workspace/muse-tailscale-login.txt` を開いて端末を承認 |
-| `reauthentication_required` | ブラウザ連携に切り替えるか、新しい一回用キーと「再認証」を選び再生成。重複端末名に注意 |
+| `reauthentication_required` | 新しい一回用キーを入力し「再認証」を選んで再生成。重複端末名に注意 |
 | `identity_mismatch` | 保存したDNS名と現在の端末名を管理画面で確認。別の端末には自動で切り替えません |
 | `exit_offline` / `exit_unavailable` | PCの起動・広告・承認と選択したIPとDNS名を確認 |
 | `rust=pending` | `egress=ok` と取得完了を待つ |
@@ -67,7 +66,7 @@ PC側の `~/.muse-installer` は設定・上流キーと各回の生成SHを含�
 
 ## 検証範囲
 
-GitHub Appの作成・Cloudflare配備・Tailscale承認URLの処理は模擬応答で検証。各サービスでの新規連携は未確認です。
+GitHub Appの作成・Cloudflare配備は模擬応答で検証。各サービスでの新規連携は未確認です。
 
 Linux上のChromeでの生成、設定復元、実バイナリの閉域試験、Workerの認可・中継試験を実施。Windows実機、新版のMuse上での許可カード件数、実際のSSH・OAuthログイン、実機のCargoビルド、VMリセットは未確認です。SSH専用とMCPありの変更には新規の構成が必要です。複数VMの同時管理には対応していません。
 

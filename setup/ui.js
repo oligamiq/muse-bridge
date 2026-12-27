@@ -16,9 +16,6 @@ function button(id,fn) {
 }
 let saved=false
 function update(){
-  const key=el('loginMode').value==='key'
-  el('keyFields').hidden=!key
-  el('browserHelp').hidden=key
   el('keyChoice').hidden=saved||!el('mcp').checked
   el('keys').hidden=!el('customKeys').checked
   el('cookieLabel').hidden=!el('funnel').checked
@@ -34,7 +31,7 @@ function update(){
   el('rust').disabled=!el('exit').value
   if(el('rust').disabled) el('rust').checked=false
 }
-for(const id of ['exit','mode','mcp','funnel','publish','loginMode','customKeys','githubMode']) el(id).onchange=update
+for(const id of ['exit','mode','mcp','funnel','publish','customKeys','githubMode']) el(id).onchange=update
 function detectPC({tailnet,exits}){
   el('tailscale').hidden=!!tailnet
   el('tailnet').value=tailnet||''
@@ -56,7 +53,7 @@ try {
   el('publish').checked=!resource
   saved=!!(s||resource)
   if (s) {
-    el('loginMode').value=s.loginMode??'key'
+    el('renew').hidden=false
     for(const id of fields) el(id).value=s[id]??''
     for(const id of flags) el(id).checked=s[id]
     el('exit').value=s.exitIP?`${s.exitIP} ${s.exitName}`:''
@@ -132,10 +129,12 @@ el('githubMode').onchange=()=>{
 button('generate',async()=>{
   el('done').hidden=true
   const data={}
-  for(const id of [...fields,'loginMode','githubMode']) data[id]=el(id).value.trim()
+  for(const id of [...fields,'device','githubMode']) data[id]=el(id).value.trim()
   for(const id of [...flags,'reauth','publish','retry']) data[id]=el(id).checked
-  data.device=data.loginMode==='key'?el('device').value.trim():''
-  data.reauth=data.loginMode==='key'&&data.reauth
+  if(!data.device&&(el('renew').hidden||data.reauth)){
+    el('device').focus()
+    throw Error('初回登録・再認証にはTailscaleの新しい一回用キーを入力してください。')
+  }
   data.customKeys=!saved&&data.mcp&&el('customKeys').checked
   if(data.customKeys){
     data.upstream=el('upstream').value.trim()
@@ -150,10 +149,11 @@ button('generate',async()=>{
   data.selection=el('mode').value==='manual'?[...el('regions').querySelectorAll(':checked')].map(x=>x.value).join(','):el('mode').value
   message(data.funnel&&data.publish?'Workerを配備しています…':'生成中…')
   const r=await call('/generate',data)
-  el('result').textContent=[r.output,`DERP: ${r.regions}`,r.loginMode==='browser'&&el('browserHelp').textContent,r.ssh,r.resource&&`ChatGPT (OAuth): ${r.resource}`,
+  el('result').textContent=[r.output,`DERP: ${r.regions}`,r.ssh,r.resource&&`ChatGPT (OAuth): ${r.resource}`,
     r.privateURL&&`非公開MCP: ${r.privateURL}\nX-API-Key は settings.local.json の upstream`].filter(Boolean).join('\n')
   el('list').textContent=r.endpoints.map(([role,h,p,ip])=>`${role} ${h}:${p} ${ip||'DNS'}`).join('\n')
   saved=true
+  el('renew').hidden=false
   for(const id of ['device','secret','upstream','cookie','apiToken']) el(id).value=''
   for(const id of ['reauth','retry','customKeys']) el(id).checked=false
   if(r.resource) el('publish').checked=false

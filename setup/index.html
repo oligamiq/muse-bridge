@@ -18,13 +18,9 @@ button:disabled{opacity:.5}pre,output{white-space:pre-wrap;overflow-wrap:anywher
 <label><input type="checkbox" id="mcp" checked> Desktop Commander MCP（ファイル操作・コマンド実行）</label>
 <label><input type="checkbox" id="funnel"> Funnelでインターネット公開し、ChatGPTから接続する</label>
 <p>Funnel自体も上流キーで直接アクセス可能です。未選択時のMCPはtailnet内のHTTPSです。</p>
-<label>Tailscaleへの端末登録<select id="loginMode"><option value="browser">ブラウザで連携（キー不要）</option><option value="key">手持ちの一回用キーを使う</option></select></label>
-<p id="browserHelp">SHを設置した後、Museの workspace/muse-tailscale-login.txt に出るURLを自分のブラウザで開き、端末を承認します。登録済みなら承認は不要です。</p>
-<div id="keyFields" hidden>
-<a href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noreferrer">一回用の認証キーを発行</a>
-<label>認証キー（更新時は空欄）<input type="password" id="device" autocomplete="off"></label>
-<label><input type="checkbox" id="reauth"> 登録失敗・期限切れ後、新しいキーで再認証する</label>
-</div>
+<p><a href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noreferrer">Tailscaleで一回用の認証キーを発行</a>（Reusable・Ephemeralは両方オフ）</p>
+<label>Tailscale認証キー（初回・再認証時のみ）<input type="password" id="device" autocomplete="off" placeholder="tskey-auth-…"></label>
+<label id="renew" hidden><input type="checkbox" id="reauth"> 未登録・期限切れ・登録失敗の場合、新しいキーで再認証する</label>
 <div id="keyChoice" hidden>
 <label><input type="checkbox" id="customKeys"> MCPの鍵を自動生成せず、自分で指定する</label>
 <div id="keys" hidden>それぞれ異なるランダムな64桁の小文字16進数を使用してください。
