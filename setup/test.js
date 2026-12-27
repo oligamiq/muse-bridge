@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import { gunzipSync } from 'node:zlib'
 import { execFileSync } from 'node:child_process'
 import { build, fallback, recommend } from './build.js'
+import { githubLink } from './github.js'
+import { deploy } from './deploy.js'
+import fs from 'node:fs'
 import { check, destinations } from '../review/reproducible-sh/muse-permissions.js'
 
 const cfg = {host:'muse-demo',regions:'tok,ord',mcp:true,ssh:true,rust:false,funnel:true,reauth:false}
@@ -23,6 +26,9 @@ assert.match(generate({mcp:false,funnel:false}),/readonly muse_mcp=no/)
 assert.match(generate({funnel:false,ssh:false}),/readonly muse_funnel=no/)
 assert.match(generate({rust:true,exitIP:'100.99.0.1',exitName:'pc.demo.ts.net'}),/readonly muse_rust=yes/)
 assert.match(generate({},''),/readonly muse_device_key=''/)
+assert.match(generate({loginMode:'browser'},''),/readonly muse_login_mode=browser/)
+assert.throws(()=>generate({loginMode:'browser'}))
+assert.throws(()=>generate({loginMode:'browser',reauth:true},''))
 assert.match(generate({reauth:true}),/readonly muse_reauth=yes/)
 assert.match(generate({regions:'all'}),/readonly muse_regions=all/)
 for(const overrides of [{host:'a\nid'},{regions:'bad;id'},{regions:'missing'},{rust:true},{mcp:false}]){
@@ -39,3 +45,41 @@ const statuses=await check(endpoints,['ok','denied','pending'],async()=>{calls++
 assert.equal(calls,endpoints.length-2)
 assert.deepEqual(statuses.slice(0,3),['ok','denied','ok'])
 console.log('features=pass template=pass invalid_settings=pass regions=pass retry_only_pending=pass')
+const home='https://muse-0123456789ab.demo.workers.dev'
+const link=githubLink('http://127.0.0.1:1234',home,'muse-0123456789ab')
+const params=new URL(link.form.action).searchParams
+params.set('code','fixture123')
+const manifest=JSON.parse(link.form.manifest)
+assert.deepEqual(manifest.callback_urls,[`${home}/callback`])
+assert.equal(manifest.public,false)
+assert.equal(await link.finish(new URLSearchParams('state=wrong&code=fixture123')),false)
+const original=globalThis.fetch
+try {
+  globalThis.fetch=async(url,opts)=>{
+    assert.equal(url,'https://api.github.com/app-manifests/fixture123/conversions')
+    assert.equal(opts.method,'POST')
+    return Response.json({owner:{type:'User',login:'demo'},client_id:'fixture',client_secret:'example-only',html_url:'https://github.com/apps/demo'})
+  }
+  assert(await link.finish(params))
+  assert.equal(await link.finish(params),false)
+  assert.deepEqual(link.identity(),{github:'demo',client:'fixture'})
+} finally {globalThis.fetch=original}
+const state={name:manifest.name,upstream:key,cookie:'b'.repeat(64)}
+let paths,fail=true,created=0
+const cf={subdomain:'demo',api:async route=>{
+  if(route==='workers/scripts') return []
+  created++
+  return {id:'mock'}
+},publish:async args=>{
+  paths=[args[1],args[3]]
+  assert.equal(JSON.parse(fs.readFileSync(paths[1])).GITHUB_CLIENT_SECRET,'example-only')
+  if(fail) throw Error('mock failure')
+}}
+const publish=()=>deploy(cf,state,{...link.credentials(),host:cfg.host,tailnet:'demo.ts.net'},()=>{})
+await assert.rejects(publish,/mock failure/)
+assert(paths.every(p=>!fs.existsSync(p)))
+fail=false
+assert.equal(await publish(),`${home}/mcp/sh`)
+assert.equal(created,1)
+assert(paths.every(p=>!fs.existsSync(p)))
+console.log('browser_login=pass github_manifest_mock=pass deployment_retry_mock=pass')

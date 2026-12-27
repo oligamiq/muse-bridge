@@ -7,16 +7,27 @@ SSH専用、tailnet内のMCP、ChatGPTからのOAuth接続を選べます。Muse
 
 1. PCに [Node.js 24 LTS](https://nodejs.org/) と [Tailscale](https://tailscale.com/download) を導入し、Tailscaleにログインします。WindowsでもSH生成用のBashやWSLは不要です。
 2. [ZIP](https://github.com/oligamiq/muse-installer/archive/refs/heads/main.zip) を展開し、そのフォルダで `node setup/start.js` を実行。表示された `http://127.0.0.1:…/#…` をPCのブラウザで開きます。URLはこのセッション専用です。作業後はCtrl+Cで終了します。
-3. 最初はSSHのみなら「MCP」を外します。初回は [Keys](https://login.tailscale.com/admin/settings/keys) で、再利用不可・非ephemeralの認証キーを発行し入力します。既存機器と重複しない端末名にしてください。Tailscale SSHにはtailnetで接続元と対象ユーザーを許可するSSHルールが必要です。
+3. SSHだけなら「MCP」を外します。既存機器と重複しない端末名を選び、Tailscaleは「ブラウザで連携」のまま進めます。Tailscale SSHにはtailnetで接続元と対象ユーザーを許可するSSHルールが必要です。
 4. 必要な機能を選び「設定を保存してSHを生成」。画面に表示されたPC側のファイルをMuseの `~/workspace/` 直下にアップロードします。SHをチャット本文や公開リポジトリに貼らないでください。
 5. 「登録プロンプトをコピー」を押し、初回だけMuseに送信します。[プロンプト全文](docs/muse-hook-registration-prompt.md) も参照できます。60秒間隔の永続フックで、自動実行されます。既存の同じフックは重複登録しません。
 6. Museの `~/workspace/muse-network.txt` と許可カードを照合し、接続先を確認して必要な通信を許可します。進捗は `~/workspace/muse-hook-status/status.txt`、直近20回の実行結果は `~/workspace/muse-hook-helper-v1-results.txt` です。`ready` の後も `egress` と `rust` は別に確認してください。
+
+7. 初回のブラウザ連携では、Museの `~/workspace/muse-tailscale-login.txt` にあるURLを自分のブラウザで開き、端末名とtailnetを確認して承認します。URLをチャットに貼らないでください。ファイルは承認後のフックで削除されます。
+
+## キーを入力せずにChatGPTと連携する
+
+1. PCのTailscaleアプリにログインし、セットアップのDNSサフィックスを確認。MCPとFunnelを選びます。tailnetのHTTPSと対象端末のFunnel、Cloudflareの `workers.dev` を有効にしてください。
+2. 「Workerを配備」を選び「Cloudflareに接続」。Wranglerのブラウザ認証を完了し、複数アカウントがあれば配備先を選んで再度接続します。
+3. 「GitHubで作成を承認」を押し、個人アカウントで非公開GitHub Appを作成します。認証後にセットアップに戻り「連携を確認」。表示されたユーザーだけがログインできます。30分以内に生成してください。
+4. 生成時にKVとWorkerを配備します（利用量に応じて課金あり）。MCP上流キーとCookie暗号鍵はPCで自動生成します。通常のSH更新では配備のチェックを外し、既存の設定を再利用します。GitHub Appの新規作成を繰り返す必要はありません。
+
+**手持ちのキーを使う場合**：各サービスで個別に切り替えられます。Tailscaleは[再利用不可・非ephemeralのキー](https://login.tailscale.com/admin/settings/keys)、CloudflareはAccount IDとWorker・KV編集権限のあるAPIトークン、GitHubは表示されたURLを設定した[OAuth App](https://github.com/settings/applications/new)のClient ID・Secretとユーザー名を使います。MCPの鍵の手動指定は初回のみです。
 
 ## 機能ごとの準備
 
 - **SSHだけ**：Cloudflare・GitHubは不要です。PCから `tailscale ssh root@端末名`（rootログインが許可されている場合）。MCP、Desktop Commander、npmパッケージを取得しません。
 - **非公開MCP**：Tailscale HTTPSを有効にします。Serve経由の `https://端末名.tailnet名.ts.net/mcp` に接続し、`X-API-Key` にPC側の `settings.local.json` の `upstream` を指定できるクライアントを使用します。MCPにはファイル操作とコマンド実行の権限があります。
-- **ChatGPT**：MCPとFunnelを選択。tailnetでHTTPSと対象端末のFunnelを許可します。Cloudflareの `workers.dev` を有効にし、画面からログインします。表示されたHomepage URLとcallback URLを [GitHub OAuth App](https://github.com/settings/applications/new) に設定し、GitHubユーザー名、Client ID、Client Secretを入力。「Workerを配備」にチェックし生成します。単一Cloudflareアカウント向けです。KVとWorkerが作成され、利用量によって料金が発生します。ChatGPTのMCP接続先には表示された `https://…workers.dev/mcp/sh` を登録しOAuthを選びます。Funnel URL自体も上流キーでインターネットから直接利用可能です。上流キーの取り扱いに注意してください。
+- **ChatGPT**：生成後に表示された `https://…workers.dev/mcp/sh` を登録しOAuthを選びます。Funnel URL自体も上流キーでインターネットから直接利用可能です。上流キーの取り扱いに注意してください。
 - **Exit node**：既存のPCでexit nodeの広告を有効にし、管理画面で承認後に画面を再読込。自動検出できなければPCのTailscale IPv4と完全なDNS名を入力します。PCを起動しておいてください。MCPとSSHのBashにHTTP(S)プロキシを設定します。プロキシを無視するツールやUDPの通信は対象外です。VM全体のルートは変更しません。VM内の別プロセスもローカルプロキシを明示指定すると利用できます。
 - **Rust**：取得にはexit nodeが必要です。Rust 1.88.0、Cargoと標準ライブラリ、必要ならZigを別ジョブで取得します。完了前でもMCPを使用できます。無効にしても既存のツールやデータは削除しません。
 
@@ -45,7 +56,8 @@ PC側の `~/.muse-installer` は設定・上流キーと各回の生成SHを含�
 |---|---|
 | `helper_not_found` | ファイル名とworkspace直下への配置を確認 |
 | `nonzero_exit` | 準備中も発生します。status.txtの `progress` を確認 |
-| `reauthentication_required` | 新しい一回用キーと「再認証」を選び再生成。重複端末名に注意 |
+| `browser_login_required` | Museの `workspace/muse-tailscale-login.txt` を開いて端末を承認 |
+| `reauthentication_required` | ブラウザ連携に切り替えるか、新しい一回用キーと「再認証」を選び再生成。重複端末名に注意 |
 | `identity_mismatch` | 保存したDNS名と現在の端末名を管理画面で確認。別の端末には自動で切り替えません |
 | `exit_offline` / `exit_unavailable` | PCの起動・広告・承認と選択したIPとDNS名を確認 |
 | `rust=pending` | `egress=ok` と取得完了を待つ |
@@ -54,6 +66,8 @@ PC側の `~/.muse-installer` は設定・上流キーと各回の生成SHを含�
 フックの無効化は定期実行を止めます。既に動作中のサービスや公開先は自動削除されません。停止が必要な場合はTailscaleで端末を無効化し、Cloudflare側で専用WorkerとKV、GitHub側でOAuth Appを削除してください。
 
 ## 検証範囲
+
+GitHub Appの作成・Cloudflare配備・Tailscale承認URLの処理は模擬応答で検証。各サービスでの新規連携は未確認です。
 
 Linux上のChromeでの生成、設定復元、実バイナリの閉域試験、Workerの認可・中継試験を実施。Windows実機、新版のMuse上での許可カード件数、実際のSSH・OAuthログイン、実機のCargoビルド、VMリセットは未確認です。SSH専用とMCPありの変更には新規の構成が必要です。複数VMの同時管理には対応していません。
 

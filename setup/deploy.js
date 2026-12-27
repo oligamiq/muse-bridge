@@ -7,21 +7,29 @@ import path from 'node:path'
 
 const cwd = fileURLToPath(new URL('gateway/', import.meta.url))
 const wr = path.join(cwd,'node_modules/wrangler/bin/wrangler.js')
-const run = async (cmd, args) => (await promisify(execFile)(cmd, args, {
-  cwd, timeout: 240000, env: { ...process.env, WRANGLER_SEND_METRICS: 'false' }
+const run = async (cmd, args, extra = {}) => (await promisify(execFile)(cmd, args, {
+  cwd, timeout: 240000, env: { ...process.env, WRANGLER_SEND_METRICS: 'false', ...extra }
 })).stdout
 const wrangler = (...args) => run(process.execPath,[wr,...args])
-export async function login() {
+export async function login({apiToken,account}={}) {
   if (!fs.existsSync(wr)) {
     if (process.platform === 'win32') await run('cmd.exe',['/d','/c','npm ci --ignore-scripts --no-audit --no-fund'])
     else await run('npm',['ci','--ignore-scripts','--no-audit','--no-fund'])
   }
-  if (!JSON.parse(await wrangler('whoami','--json')).loggedIn) await wrangler('login')
-  const { accounts } = JSON.parse(await wrangler('whoami','--json'))
-  if (accounts?.length !== 1) throw Error('account')
-  const token = JSON.parse(await wrangler('auth','token','--json')).token
+  let token=apiToken
+  if (!token) {
+    const who = async()=> JSON.parse(await wrangler('whoami','--json'))
+    if (!(await who().catch(()=>null))?.loggedIn) await wrangler('login')
+    const {accounts}=await who()
+    if (!accounts?.length) throw Error('account')
+    if (accounts.length>1 && !account) return {accounts:accounts.map(({id,name})=>({id,name}))}
+    account ||= accounts[0].id
+    if (!accounts.some(a=>a.id===account)) throw Error('account')
+    token = JSON.parse(await wrangler('auth','token','--json')).token
+  }
+  if (!/^[a-f0-9]{32}$/.test(account) || typeof token!=='string' || !token) throw Error('account')
   const api = async (route, options = {}) => {
-    const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accounts[0].id}/${route}`, {
+    const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/${route}`, {
       ...options, headers: { Authorization: `Bearer ${token}`, 'Content-Type':'application/json' },
       redirect:'error', signal:AbortSignal.timeout(20000)
     })
@@ -30,7 +38,9 @@ export async function login() {
   }
   const { subdomain } = await api('workers/subdomain')
   if (!/^[a-z0-9-]+$/.test(subdomain)) throw Error('subdomain')
-  return { api, subdomain }
+  return { api, subdomain, publish:args=>run(process.execPath,[wr,'deploy',...args],{
+    CLOUDFLARE_ACCOUNT_ID:account,...(apiToken ? {CLOUDFLARE_API_TOKEN:apiToken} : {})
+  }) }
 }
 
 export async function deploy(cf, state, input, save) {
@@ -50,7 +60,7 @@ export async function deploy(cf, state, input, save) {
   const config = JSON.parse(fs.readFileSync(path.join(cwd,'wrangler.json')))
   config.name = name
   config.kv_namespaces[0].id = state.kv
-  const configPath = path.join(cwd,`${name}.local.json`)
+  const configPath = path.join(cwd,`${name}-${randomBytes(8).toString('hex')}.local.json`)
   const keys = path.join(cwd,`${randomBytes(12).toString('hex')}.local.json`)
   try {
     fs.writeFileSync(configPath,JSON.stringify(config),{flag:'wx',mode:0o600})
@@ -59,7 +69,7 @@ export async function deploy(cf, state, input, save) {
       SH_MCP_UPSTREAM_URL:`https://${host}.${tailnet}/mcp`, COOKIE_ENCRYPTION_KEY:cookie,
       ALLOWED_GITHUB_LOGIN:github, GITHUB_CLIENT_ID:client, GITHUB_CLIENT_SECRET:secret
     }),{flag:'wx',mode:0o600})
-    await wrangler('deploy','--config',configPath,'--secrets-file',keys)
+    await cf.publish(['--config',configPath,'--secrets-file',keys])
     state.resource = resource
     save()
   } finally {

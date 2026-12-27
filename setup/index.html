@@ -18,11 +18,22 @@ button:disabled{opacity:.5}pre,output{white-space:pre-wrap;overflow-wrap:anywher
 <label><input type="checkbox" id="mcp" checked> Desktop Commander MCP（ファイル操作・コマンド実行）</label>
 <label><input type="checkbox" id="funnel"> Funnelでインターネット公開し、ChatGPTから接続する</label>
 <p>Funnel自体も上流キーで直接アクセス可能です。未選択時のMCPはtailnet内のHTTPSです。</p>
+<label>Tailscaleへの端末登録<select id="loginMode"><option value="browser">ブラウザで連携（キー不要）</option><option value="key">手持ちの一回用キーを使う</option></select></label>
+<p id="browserHelp">SHを設置した後、Museの workspace/muse-tailscale-login.txt に出るURLを自分のブラウザで開き、端末を承認します。登録済みなら承認は不要です。</p>
+<div id="keyFields" hidden>
 <a href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noreferrer">一回用の認証キーを発行</a>
 <label>認証キー（更新時は空欄）<input type="password" id="device" autocomplete="off"></label>
 <label><input type="checkbox" id="reauth"> 登録失敗・期限切れ後、新しいキーで再認証する</label>
+</div>
+<div id="keyChoice" hidden>
+<label><input type="checkbox" id="customKeys"> MCPの鍵を自動生成せず、自分で指定する</label>
+<div id="keys" hidden>それぞれ異なるランダムな64桁の小文字16進数を使用してください。
+<label>上流キー<input id="upstream" type="password" autocomplete="off"></label>
+<label id="cookieLabel">Cookie暗号鍵<input id="cookie" type="password" autocomplete="off"></label>
+</div></div>
 </section>
 <section><h2>2　ネットワークと開発環境</h2>
+<button id="tailscale" hidden>PCのTailscaleアプリでログイン後、接続情報を再取得</button>
 <label>Exit node<select id="exit"><option value="">使用しない</option><option value="manual">手動入力</option></select></label>
 <div hidden id="manual"><label>IPv4<input id="exitIP"></label><label>完全なDNS名<input id="exitName"></label></div>
 <label><input type="checkbox" id="rust"> Rust 1.88.0・Cargoを導入する（exit node必須）</label>
@@ -32,13 +43,27 @@ button:disabled{opacity:.5}pre,output{white-space:pre-wrap;overflow-wrap:anywher
 <label>tailnet DNSサフィックス（例：example.ts.net）<input id="tailnet"></label>
 </section>
 <section hidden id="oauth"><h2>3　Cloudflare と GitHub OAuth</h2>
-<button id="login">Cloudflareにログイン</button>
+<label><input type="checkbox" id="publish"> 自分のCloudflareにKVを作成し、Workerを配備・更新する（プランに応じて課金あり）</label>
+<div id="deployment">
+<label>Cloudflare<select id="cfMode"><option value="link">Wranglerで連携</option><option value="manual">APIトークンを使う</option></select></label>
+<div id="cfFields" hidden><label>Account ID<input id="account"></label><label>APIトークン<input type="password" id="apiToken" autocomplete="off"></label></div>
+<select id="accounts" aria-label="配備先アカウント" hidden></select>
+<button id="login">Cloudflareに接続</button>
 <pre id="urls"></pre>
+<label>GitHub<select id="githubMode"><option value="link">連携して非公開GitHub Appを新規作成</option><option value="manual">OAuth Appのキーを入力</option></select></label>
+<div id="ghLink">
+<p>個人アカウントで作成してください。作成者だけがMCPに接続できます。リポジトリ権限は要求しません。</p>
+<form id="manifestForm" method="post" target="_blank" rel="noopener noreferrer">
+<input type="hidden" name="manifest" id="manifest">
+<button id="createApp" disabled>GitHubで作成を承認 ↗</button></form>
+<button id="confirm" disabled>連携を確認</button><p id="identity"></p>
+</div>
+<div id="ghFields" hidden>
 <a href="https://github.com/settings/applications/new" target="_blank" rel="noreferrer">GitHub OAuth Appを作成</a>
 <label>利用を許可するGitHubユーザー名<input id="github"></label>
 <label>Client ID<input id="client"></label>
 <label>Client Secret（配備時のみ）<input type="password" id="secret" autocomplete="off"></label>
-<label><input type="checkbox" id="publish"> 自分のCloudflareにKVを作成し、Workerを配備・更新する（プランに応じて課金あり）</label>
+</div></div>
 </section>
 <button id="generate" disabled>設定を保存してSHを生成</button>
 <output id="message">一覧を取得しています…</output>
