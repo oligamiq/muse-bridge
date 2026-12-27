@@ -22,7 +22,13 @@ MCPはAIアプリからファイル操作やコマンド実行を頼むための
 
 - **全員**：[Node.js 24 LTS](https://nodejs.org/) と [Tailscale](https://tailscale.com/download)。公式の案内に従って準備し、PCでTailscaleにログインしてください。
 - **Aだけ**：[Cloudflare](https://dash.cloudflare.com/) と [GitHubの個人アカウント](https://github.com/)。Cloudflareはプランと利用量によって料金が発生します。ChatGPTで使える機能は契約や組織の設定により異なります。
-- **Muse側**：ファイルを `workspace` に置けること、定期実行と外部への通信が許可されていることが必要です。Aでは外部公開の許可も確認してください。
+- **全員**：**MuseアプリとMuse Web版の両方**を用意し、同じ作業環境を開いてください。定期実行と外部への通信が許可されていることが必要です。Aでは外部公開の許可も確認してください。
+
+| 操作する場所 | ここで行うこと |
+|---|---|
+| **Muse Bridge**（手順3で開くブラウザのタブ） | 使う機能を選び、SHファイルを生成する |
+| **Muse Web版**（ブラウザの別のタブ） | Museの設定変更と接続許可。どちらもWeb版でのみ可能 |
+| **Museアプリ** | ファイルのアップロードと差し替え。アップロードはアプリでのみ可能 |
 
 **Museでライブラリをダウンロードしたい、またはRustのプログラムをビルドしたい場合**は、先に[ダウンロードとRustの準備](muse-work.md#download)を確認してください。すでにあるファイルを読むだけなら次へ進めます。
 
@@ -44,7 +50,7 @@ node setup/start.js
 
 `http://127.0.0.1:` から始まるURLを末尾までコピーし、**同じPC**のブラウザで開きます。「Muse Bridge のセットアップ」が表示されたら成功です。URLは共有せず、作業が終わるまでコマンドプロンプトまたはターミナルを開いておきます。
 
-この先、**Muse Bridge** は今開いた「Muse Bridge のセットアップ」タブ、**Muse** は普段使っているチャットやファイルを開くタブを指します。両方のタブを開いたまま進めてください。
+「Muse Bridge のセットアップ」と「Muse Web版」のタブを開いたまま進めます。手順6でMuseアプリに切り替えます。
 
 ## 4. Muse Bridgeで使い方を選ぶ
 
@@ -67,24 +73,24 @@ node setup/start.js
 ## 5. Muse BridgeでSHを生成し、Museに自動実行を登録する
 
 1. **Muse Bridge** の「設定を保存してSHを生成」を押します。SHはMuseに実行してほしい作業をまとめたファイルです。PCで実行する必要はありません。
-2. MuseのWeb版で **Settings → Permissions → Manage permissions → Direct network protocols** を開き、**Other TCP connections** と **External DNS lookups** が許可されているか確認します。
-3. 初回は、Museの `workspace` に古い `muse-hook-helper-v1.sh` が残っていないことを確認します。**Muse Bridge** の「登録プロンプトをコピー」を押し、[登録用の文章](muse-hook-registration-prompt.md)を確認して **Museのチャット** に送ります。**SHには秘密が含まれるため、中身をチャットに貼らないでください。**
+2. **Muse Web版** で **Settings → Permissions → Manage permissions → Direct network protocols** を開き、**Other TCP connections** と **External DNS lookups** が許可されているか確認します。
+3. 初回は、Museの `workspace` に古い `muse-hook-helper-v1.sh` が残っていないことを確認します。**Muse Bridge** の「登録プロンプトをコピー」を押し、[登録用の文章](muse-hook-registration-prompt.md)を確認して **Muse Web版のチャット** に送ります。**SHには秘密が含まれるため、中身をチャットに貼らないでください。**
 4. Museから自動実行を有効にしたとの報告が届いたら、手順6へ進みます。この時点の `helper_not_found` はファイルの到着を待っている状態です。再登録は不要です。
 
 すでに自動実行が有効な場合は、登録用の文章を送らずに[更新手順](muse-help.md#update)に従ってください。
 
-## 6. MuseにSHをアップロードして起動を確認する
+## 6. MuseアプリでSHをアップロードし、Muse Web版で接続を許可する
 
-1. **Muse Bridge** の「登録」に戻り、先頭に表示されたSHの保存場所を確認します。Museでファイルを選ぶとき、Windowsではファイル名欄にこのパス全体を貼り付けられます。macOSではファイル選択画面で `⌘ + Shift + G` を押してパスを入力します。
-2. **Museのファイル転送機能**で、作業用フォルダ `workspace` を転送先にして `muse-hook-helper-v1.sh` だけをアップロードします。ZIPや `build-…` フォルダごと送らないでください。ファイル名に `(1)` や `.txt` が付いていないことを確認します。
+1. **Muse Bridge** の「登録」に戻り、先頭に表示されたSHの保存場所を確認します。
+2. **Museアプリに切り替えます。** 作業用フォルダ `workspace` に `muse-hook-helper-v1.sh` だけをアップロードします。ファイルを選ぶとき、Windowsではファイル名欄に保存場所のパス全体を貼り付けられます。macOSでは `⌘ + Shift + G` を押してパスを入力します。ファイル名に `(1)` や `.txt` が付いていないことを確認します。
 
    ```text
    workspace/
    └── muse-hook-helper-v1.sh
    ```
 
-3. 次の定期実行（約1分ごと）で準備が始まります。Museに通信許可の要求が表示されたら、Muse Bridgeの「登録」→「通信許可の候補一覧」を開き、接続先を照合します。追加の通信もあるため、用途が分からない要求は承認を保留してください。
-4. Museの `workspace` → `muse-hook-status` → `status.txt` を開きます。`downloading` は取得中です。`checked_at` が更新されていれば、次の実行を待ちます。
+3. **アップロードが終わったら、すぐにMuse Web版のタブに戻ります。** 次の定期実行（約1分ごと）で準備が始まります。接続許可の要求が出たら、Muse Bridgeの「登録」→「通信許可の候補一覧」と照合し、**Muse Web版**で必要な接続を許可します。用途が分からない要求は承認を保留してください。
+4. **Museアプリ** で `workspace` → `muse-hook-status` → `status.txt` を開きます。`downloading` は取得中です。準備中に追加の接続許可が必要になることがあるので、Muse Web版も確認してください。
 
 **`status=ready` になったら、次の手順で実際に接続します。** 自動実行の登録完了と、接続の準備完了は別です。
 

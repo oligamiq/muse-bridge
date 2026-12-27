@@ -42,13 +42,13 @@ PCをMuseと同じTailscaleネットワークに接続します。アプリで�
 
 | どこから見るか | 作業フォルダ |
 |---|---|
-| Museのファイル画面 | `workspace` → `mcp` → `work` |
+| Museアプリのファイル画面 | `workspace` → `mcp` → `work` |
 | ChatGPT・別のAIアプリ | `/mnt/mcp/work` |
 | PCからSSHでログインした後 | `/home/hatch/workspace/mcp/work` |
 
-1. Museで `workspace/mcp/work` に `memo.txt` を置きます。**セットアップ用のSHはここに置きません。**
+1. Museアプリから `workspace/mcp/work` に `memo.txt` をアップロードします。**セットアップ用のSHはここに置きません。**
 2. AIに「`/mnt/mcp/work/memo.txt` を要約し、元のファイルは変更せず、同じ場所に `summary.txt` として保存して」と頼みます。
-3. Museで同じフォルダを開き直し、`summary.txt` があるか確認します。
+3. Museアプリで同じフォルダを開き直し、`summary.txt` があるか確認します。
 
 AIは管理者権限を持たないため、管理者だけが読めるファイルは開けません。フォルダ全体を公開せず、渡したいファイルだけの権限を確認してください。次回も使うファイルは `work` に保存します。`/tmp` やAIのホームは一時的です。Museが `workspace` を保持しない場合に備え、大切な成果物は別途バックアップしてください。
 
