@@ -13,19 +13,19 @@ ChatGPTから届くように、Museにインターネットから接続できる
 - [Access controls](https://console.tailscale.com/admin/acls) で、Museに使うアカウントや端末にFunnelが許可されているか確認します。**Add Funnel to policy** は標準でほかのメンバーにも権限を与えます。共有環境では押さず、管理者に対象端末の許可を依頼してください。[公式の設定説明](https://tailscale.com/docs/features/tailscale-funnel)
 - [Cloudflare](https://dash.cloudflare.com/) → **Workers & Pages** で、自分のアカウントに `…workers.dev` という名前があるか確認します。未設定なら[公式の案内](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)に従って設定します。独自ドメインの購入は不要です。
 
-### セットアップ画面の「3　Cloudflare と GitHub OAuth」
+### Muse Bridgeの「3　Cloudflare と GitHub OAuth」
 
 1. 「Workerを配備・更新する」をオンにします。Workerは接続を受け付ける小さなプログラム、KVは認証用の保存場所です。生成時に自分のCloudflareアカウントに作られます。
-2. 「Wranglerで連携」のまま「Cloudflareに接続」を押し、公式画面で承認します。複数のアカウントが出たら配備先を選び、もう一度「Cloudflareに接続」を押します。`Homepage URL` と `Authorization callback URL` が出れば次へ進めます。
-3. 「GitHubで作成を承認」を押し、**自分の個人アカウント**で非公開アプリの作成を承認します。完了画面が出たら元のタブに戻り、「連携を確認」を押します。
+2. 「Wranglerで連携」のまま「Cloudflareに接続」を押します。Cloudflareの認証画面が開いたら、承認してMuse Bridgeのタブに戻ります。複数のアカウントが出たら配備先を選び、もう一度「Cloudflareに接続」を押します。`Homepage URL` と `Authorization callback URL` が出れば次へ進めます。
+3. Muse Bridgeの「GitHubで作成を承認」を押し、GitHubで**自分の個人アカウント**を使って非公開アプリの作成を承認します。完了画面が出たらMuse Bridgeのタブに戻り、「連携を確認」を押します。
 4. 「許可するユーザー」が自分のGitHubユーザー名か確認します。違う場合は生成を止めてください。合っていれば30分以内に[導入手順](muse-setup.md)の手順5へ戻り、SHを生成します。
 
-手持ちの認証情報を使いたい場合だけ、Cloudflareは「APIトークンを使う」（Account IDとWorker・KV編集権限）、GitHubは「OAuth Appのキーを入力」に切り替えます。[GitHub OAuth App](https://github.com/settings/applications/new)には画面に出た2つのURLを設定し、ユーザー名、Client ID、Client Secretを入力します。
+手持ちの認証情報を使いたい場合だけ、Muse BridgeでCloudflareは「APIトークンを使う」（Account IDとWorker・KV編集権限）、GitHubは「OAuth Appのキーを入力」に切り替えます。[GitHub OAuth App](https://github.com/settings/applications/new)にMuse Bridgeで表示された2つのURLを設定し、Muse Bridgeに戻ってユーザー名、Client ID、Client Secretを入力します。
 
 <a id="connect"></a>
 ## `status=ready` の後：ChatGPTで使う
 
-1. PCの設定画面の「登録」から、**ChatGPT (OAuth)** の右にある `https://…workers.dev/mcp/sh` をコピーします。末尾の `/sh` も含めます。`…ts.net/mcp` や `127.0.0.1` はここでは使いません。
+1. Muse Bridgeの「登録」から、**ChatGPT (OAuth)** の右にある `https://…workers.dev/mcp/sh` をコピーします。末尾の `/sh` も含めます。`…ts.net/mcp` や `127.0.0.1` はここでは使いません。
 2. [ChatGPT Plugins](https://chatgpt.com/plugins) → **＋** → **Add custom MCP server** を選びます。名前は `Muse`、説明は「Museの作業フォルダを操作する」などと入力します。
 3. **Connection** に先ほどの公開URLを入力し、認証は **OAuth** を選びます。警告を読み、内容に同意できる場合に **I understand and want to continue** → **Create as a plugin** と進みます。
 4. GitHubの認証を求められたら、先ほど確認したアカウントで承認します。ファイル操作などのツールが表示されたら、内容を確認してプラグインをインストールします。

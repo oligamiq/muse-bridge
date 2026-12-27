@@ -3,7 +3,7 @@
 <a id="terminal"></a>
 ## PCからログインして作業する
 
-PCのTailscaleを接続した状態で、Windowsのコマンドプロンプト、macOS・Linuxのターミナルを開きます。PCの設定画面の「登録」に表示された `tailscale ssh` で始まる行を実行します。端末名を変更していない場合の例です。
+PCのTailscaleを接続した状態で、Muse Bridgeの「登録」に表示された `tailscale ssh` で始まる行をコピーします。Windowsではコマンドプロンプト、macOS・Linuxではターミナルを新しく開き、貼り付けて実行します。端末名を変更していない場合の例です。
 
 ```text
 tailscale ssh root@muse-mcp
@@ -27,7 +27,7 @@ PCをMuseと同じTailscaleネットワークに接続します。アプリで�
 
 | アプリの入力欄 | 入れるもの |
 |---|---|
-| URL | 生成結果の「非公開MCP」にある `https://…ts.net/mcp` |
+| URL | Muse Bridgeの「登録」→「非公開MCP」にある `https://…ts.net/mcp` |
 | HTTPヘッダーの名前 | `X-API-Key` |
 | HTTPヘッダーの値 | PCの設定ファイルの `upstream` の値だけ。両側の `"` は除く |
 
@@ -61,7 +61,7 @@ AIは管理者権限を持たないため、管理者だけが読めるファイ
 
 1. 中継に使うPCで、Windows・macOSならTailscaleの **Exit Node → Run Exit Node** を選びます。Linuxでは転送設定が必要なので、[公式のOS別手順](https://tailscale.com/docs/features/exit-nodes/configure)を確認してください。
 2. [Machines](https://console.tailscale.com/admin/machines) でそのPCのメニューから **Edit exit node → Allow exit node routing → Save** を選びます。ほかの機器にも影響する設定なので、共有環境では管理者に確認してください。
-3. セットアップを開きます。すでに開いていたら入力中の内容が消えることに注意して再読み込みします。「Exit node」でそのPCの名前と `online` を確認して選びます。見つからない場合は「手動入力」で、そのPCのTailscale IPv4と完全なDNS名を入力します。
+3. [導入手順](muse-setup.md)の手順3でMuse Bridgeを開きます。すでに開いていたら、入力中の内容が消えることに注意して再読み込みします。「2　ネットワークと開発環境」→「Exit node」でそのPCの名前と `online` を確認して選びます。見つからない場合は「手動入力」で、そのPCのTailscale IPv4と完全なDNS名を入力します。
 4. SHを生成・配置した後、`status.txt` の `egress=ok` が接続確認成功の目印です。個々の配布サイトへの接続可否は別に確認が必要です。
 
 対象はMCPから起動したコマンドとSSHのBashで、HTTP(S)プロキシ設定に対応するものです。Muse全体の通信経路は変更しません。UDPやプロキシ設定を無視するアプリには使えません。VM内のほかのプロセスもローカルプロキシを明示指定すれば利用できます。

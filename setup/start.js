@@ -115,8 +115,8 @@ const server=http.createServer(async(req,res)=>{
     let ok=false
     try { ok=await gh?.finish(new URL(req.url,origin).searchParams) } catch {}
     return res.writeHead(ok?200:400,{'Content-Type':'text/plain;charset=utf-8'}).end(ok?
-      'GitHub連携が完了しました。このタブを閉じ、設定画面で「連携を確認」を押してください。':
-      'GitHub連携を確認できませんでした。設定画面でCloudflare連携からやり直してください。')
+      'GitHub連携が完了しました。このタブを閉じ、Muse Bridgeのタブに戻って「連携を確認」を押してください。':
+      'GitHub連携を確認できませんでした。Muse Bridgeのタブに戻って「Cloudflareに接続」からやり直してください。')
   }
   if (req.method==='GET' && ['/','/ui.js'].includes(req.url)) {
     const js=req.url==='/ui.js'
