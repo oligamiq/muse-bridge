@@ -28,7 +28,7 @@ export function githubLink(origin, home, name) {
       waiting=false
       const response=await fetch(`https://api.github.com/app-manifests/${code}/conversions`,{
         method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
-        headers:{Accept:'application/vnd.github+json','User-Agent':'Muse-Installer'}
+        headers:{Accept:'application/vnd.github+json','User-Agent':'Muse-Bridge'}
       })
       if (!response.ok) return false
       const {owner,client_id,client_secret,html_url}=await response.json()

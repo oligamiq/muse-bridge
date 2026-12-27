@@ -136,5 +136,5 @@ const server=http.createServer(async(req,res)=>{
 })
 server.listen(0,'127.0.0.1',()=>{
   origin=`http://127.0.0.1:${server.address().port}`
-  console.log(`ブラウザで開いてください。URLは共有しないでください。終了は Ctrl+C\n${origin}/#${token}`)
+  console.log(`Muse Bridge をブラウザで開いてください。URLは共有しないでください。終了は Ctrl+C\n${origin}/#${token}`)
 })

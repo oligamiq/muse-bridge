@@ -1,4 +1,6 @@
-# Muse Installer
+# Muse Bridge
+
+Muse Bridge は、ChatGPTや手元のPCからMuseの仮想マシンに接続するためのツールです。
 
 たとえば、ChatGPTに「Museに置いた原稿を読んで、見出しの一覧を別のファイルに保存して」と頼めます。自分でPCからMuseに接続して、プログラムを実行することもできます。
 
@@ -26,7 +28,7 @@ MCPはAIアプリからファイル操作やコマンド実行を頼むための
 
 ## 3. PCで設定画面を開く
 
-[最新版のZIPをダウンロード](https://github.com/oligamiq/muse-installer/archive/refs/heads/main.zip)して展開します。`setup` と `docs` の両方が見えるフォルダを開いてください。`setup` の中には入りません。
+[最新版のZIPをダウンロード](https://github.com/oligamiq/muse-bridge/archive/refs/heads/main.zip)して展開します。`muse-bridge-main` の中で `setup` と `docs` の両方が見えるフォルダを開いてください。`setup` の中には入りません。
 
 | PC | このフォルダでコマンドを入力するには |
 |---|---|
@@ -40,7 +42,7 @@ MCPはAIアプリからファイル操作やコマンド実行を頼むための
 node setup/start.js
 ```
 
-`http://127.0.0.1:` から始まるURLを末尾までコピーし、**同じPC**のブラウザで開きます。「Muse セットアップ」が表示されたら成功です。URLは共有せず、作業が終わるまでコマンドを入力した画面は開いておきます。
+`http://127.0.0.1:` から始まるURLを末尾までコピーし、**同じPC**のブラウザで開きます。「Muse Bridge のセットアップ」が表示されたら成功です。URLは共有せず、作業が終わるまでコマンドを入力した画面は開いておきます。
 
 ## 4. PCで使い方を選ぶ
 

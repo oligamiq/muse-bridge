@@ -36,7 +36,7 @@ Museは接続先ごとに確認を求めます。`workspace/muse-network.txt` �
 <a id="update"></a>
 ## 更新・再認証する
 
-1. 前回と同じPC・同じユーザーで[最新版](https://github.com/oligamiq/muse-installer/archive/refs/heads/main.zip)を展開し、[導入手順](muse-setup.md)の手順3で起動します。
+1. 前回と同じPC・同じユーザーで[最新版](https://github.com/oligamiq/muse-bridge/archive/refs/heads/main.zip)を展開し、[導入手順](muse-setup.md)の手順3で起動します。旧版からの更新でも設定フォルダの移動や改名は不要です。
 2. 前回の設定が表示されることを確認します。登録済みなら認証キーは空欄、既存のWorkerを引き続き使う場合は「配備・更新する」をオフにします。**未登録・期限切れ・登録失敗の場合だけ**、新しい一回用キーを入力し「再認証」をオンにします。
 3. SHを生成し、Museの `workspace` にある同名ファイルを置き換えます。登録プロンプトの再送や手動再起動は不要です。次の定期実行後に `checked_at` と `status` を確認します。
 
