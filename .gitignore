@@ -1,0 +1,8 @@
+.secrets/
+out/
+muse-hook-helper-v1.sh
+*.local.json
+.env*
+.dev.vars*
+node_modules/
+.wrangler/

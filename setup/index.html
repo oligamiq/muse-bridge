@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Muse セットアップ</title>
+<style>
+body{font:16px/1.65 system-ui;background:#f3f6fa;color:#182c41;max-width:760px;margin:auto;padding:24px}
+section{background:white;border:1px solid #d3dfe7;border-radius:12px;margin:16px 0;padding:20px}
+h1,h2{margin:0 0 12px}h2{font-size:1.14rem}label{display:block;margin:8px 0}
+input:not([type=checkbox]),select,textarea{display:block;width:100%;box-sizing:border-box;padding:9px;border:1px solid #8aa4bd;border-radius:6px;font:inherit}
+button{font:inherit;background:#135b91;color:white;border:none;padding:9px 16px;border-radius:6px;cursor:pointer}
+button:disabled{opacity:.5}pre,output{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#135b91}#message{position:sticky;bottom:0;background:#fff1cf;padding:10px;display:block}
+</style>
+<h1>Muse セットアップ</h1>
+設定と生成SHはこのPCのホーム内の .muse-installer に保存します。秘密を含むため共有しないでください。
+<section><h2>1　機能と端末</h2>
+<label>端末名<input id="host" value="muse-mcp"></label>
+<label><input type="checkbox" id="ssh" checked> Tailscale SSH</label>
+<label><input type="checkbox" id="mcp" checked> Desktop Commander MCP（ファイル操作・コマンド実行）</label>
+<label><input type="checkbox" id="funnel"> Funnelでインターネット公開し、ChatGPTから接続する</label>
+<p>Funnel自体も上流キーで直接アクセス可能です。未選択時のMCPはtailnet内のHTTPSです。</p>
+<a href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noreferrer">一回用の認証キーを発行</a>
+<label>認証キー（更新時は空欄）<input type="password" id="device" autocomplete="off"></label>
+<label><input type="checkbox" id="reauth"> 登録失敗・期限切れ後、新しいキーで再認証する</label>
+</section>
+<section><h2>2　ネットワークと開発環境</h2>
+<label>Exit node<select id="exit"><option value="">使用しない</option><option value="manual">手動入力</option></select></label>
+<div hidden id="manual"><label>IPv4<input id="exitIP"></label><label>完全なDNS名<input id="exitName"></label></div>
+<label><input type="checkbox" id="rust"> Rust 1.88.0・Cargoを導入する（exit node必須）</label>
+<label>DERPの自動測定先<select id="mode"><option value="auto">自動</option><option value="manual">地域・サーバーを選択</option><option value="all">制限なし（多数の通信許可が発生します）</option></select></label>
+<div id="source"></div><div id="regions" hidden></div>
+<label><input type="checkbox" id="retry"> この更新で通信確認を最初からやり直す（許可を見逃した場合）</label>
+<label>tailnet DNSサフィックス（例：example.ts.net）<input id="tailnet"></label>
+</section>
+<section hidden id="oauth"><h2>3　Cloudflare と GitHub OAuth</h2>
+<button id="login">Cloudflareにログイン</button>
+<pre id="urls"></pre>
+<a href="https://github.com/settings/applications/new" target="_blank" rel="noreferrer">GitHub OAuth Appを作成</a>
+<label>利用を許可するGitHubユーザー名<input id="github"></label>
+<label>Client ID<input id="client"></label>
+<label>Client Secret（配備時のみ）<input type="password" id="secret" autocomplete="off"></label>
+<label><input type="checkbox" id="publish"> 自分のCloudflareにKVを作成し、Workerを配備・更新する（プランに応じて課金あり）</label>
+</section>
+<button id="generate" disabled>設定を保存してSHを生成</button>
+<output id="message">一覧を取得しています…</output>
+<section id="done" hidden><h2>登録</h2><pre id="result"></pre>
+SHをMuseのworkspace直下へアップロードし、初回だけ次のプロンプトをMuseへ送信してください。
+<textarea id="prompt" rows="6" readonly></textarea><button id="copy">登録プロンプトをコピー</button>
+<details><summary>通信許可の候補一覧</summary><pre id="list"></pre></details></section>
+<script type="module" src="/ui.js"></script></html>

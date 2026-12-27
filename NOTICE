@@ -1,0 +1,19 @@
+Muse Installer
+Original code: Apache License 2.0. See LICENSE.
+
+The included Muse OAuth Gateway is based on the Cloudflare GitHub OAuth
+sample. Its MIT notice is reproduced in setup/gateway/LICENSE.cloudflare.
+
+The generated installer downloads separate software. Each project retains
+its own licenses and notices:
+  Tailscale (BSD-3-Clause and PATENTS), Muse fork:
+    https://github.com/oligamiq/tailscale-muse/releases/tag/muse-v1.104.5-2
+  Desktop Commander MCP 0.3.6:
+    https://github.com/wonderwhy-er/DesktopCommanderMCP
+  mcp-proxy 6.7.18 and npm dependencies:
+    https://www.npmjs.com/package/mcp-proxy
+    See closed-mcp-proxy-systemd/package-lock.json for the resolved versions.
+  Rust, Cargo and standard library: https://www.rust-lang.org/policies/licenses
+  Zig (optional): https://ziglang.org/
+
+This is an independent project. No endorsement by the above projects is implied.

@@ -1,0 +1,395 @@
+#!/usr/bin/env bash
+# Offline. Argument: tailscale-muse-linux-amd64.tgz from muse-v1.104.5-2
+set -euo pipefail
+umask 077
+here=$(cd -P "$(dirname "$0")" && pwd)
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+mkdir "$t/out"
+builder=$here/build-muse-hook-review.sh
+export MUSE_EXIT_IP=100.101.102.103 MUSE_EXIT_NAME=fixture-pc.demo.ts.net
+source_sh=$here/../../closed-sh-real-desktop-chain/muse-hook-candidate.sh
+if bash "$builder" "$source_sh" "$t/out" --native-tailscale <<<invalid 3<<<worker 2>/dev/null; then exit 1; fi
+bash "$builder" "$source_sh" "$t/out" --native-tailscale <<<tskey-auth-fixture 3<<<worker
+artifact=$t/out/muse-hook-helper-v1.sh
+sed -n 's/^#|//p' "$artifact" | base64 -d | gzip -dc | sed '/^muse_main "\$@"$/d' > "$t/functions"
+grep -q 'readonly muse_egress_exit_ip=100.101.102.103' "$t/functions"
+grep -q 'readonly muse_egress_exit_name=' "$t/functions"
+if grep -Eq 'sing-box|muse_sb_|muse_prepared_egress_uuid' "$t/functions"; then exit 1; fi
+if grep -E 'tskey-auth-fixture' "$t/out/muse-hook-helper-v1.sh"; then exit 1; fi
+for mode in 's/$/\r/' '2~2s/$/\r/' ''; do
+  sed "$mode" "$artifact" | head -c -1 > "$t/input"
+  rc=0
+  HOME=$t bash "$t/input" invalid-argument >"$t/log" 2>&1 || rc=$?
+  [[ $rc == 2 && ! -s $t/log ]]
+done
+source "$here/muse-tailscale.sh"
+bin=$t/bin
+muse_ts_install "$1" "$bin"
+[[ $("$bin/tailscaled" --version) == *-muse* ]]
+grep -q 'tailscale-muse/releases/download/muse-v1.104.5-2/' "$t/functions"
+grep -q "$(sha256sum "$1" | cut -d' ' -f1)" "$here/muse-hook-download.js"
+run=4d790870e486c076c563ade6b8014d2e
+app=muse-m-pc-app-$run.service
+daemon=muse-ts-$run.service
+socket=/run/muse-ts-$run/local.sock
+base=$t
+store=$t
+store_id=$(stat -c %d:%i "$store")
+pub=$t
+printf '[Service]\nExecStart=/usr/bin/true\n' > "$t/$app"
+muse_ts_unit daemon > "$t/$daemon"
+muse_ts_unit funnel > "$t/muse-funnel-$run.service"
+systemd-analyze verify "$t"/*.service
+if grep -E 'tskey|auth-key|--bg|exit-node|100.101.102.103' "$t"/*.service; then exit 1; fi
+grep -Fx "BindReadOnlyPaths=$t/ssh-bashrc-v2:/etc/bash.bashrc" "$t/$daemon" >/dev/null
+grep -Fx "WorkingDirectory=$t" "$t/$daemon" >/dev/null
+daemon_prev=$(muse_ts_unit daemon previous)
+[[ $daemon_prev != "$(<"$t/$daemon")" ]] || exit 1
+if grep -q 'BindReadOnlyPaths' <<<"$daemon_prev"; then exit 1; fi
+launcher_text=$(muse_ts_launcher)
+grep -Fq './bin-muse-2/tailscaled' <<<"$launcher_text"
+grep -Fq '/ts-launch-muse-2.sh' "$t/$daemon"
+grep -q 'outbound-http-proxy-listen=127.0.0.1:17868' <<<"$launcher_text"
+bash -n <<<"$launcher_text"
+source "$here/muse-native-dynamic.sh"
+worker=/run/muse-m-pc-worker-$run/worker.sh
+muse_tailscale_mode=no
+app_unit_old=$(muse_dynamic_role_unit "$run" app "$worker")
+muse_tailscale_mode=yes
+app_unit_new=$(muse_dynamic_role_unit "$run" app "$worker")
+app_unit_legacy=$(muse_dynamic_role_unit "$run" app "$worker" legacy)
+[[ $app_unit_legacy == "$app_unit_old" && $app_unit_new != "$app_unit_old" ]]
+grep -Fx 'BindPaths=/home/hatch/workspace/mcp:/mnt/mcp' <<<"$app_unit_new" >/dev/null
+grep -Fx 'ReadWritePaths=/mnt/mcp' <<<"$app_unit_new" >/dev/null
+[[ $app_unit_new != *LoadCredential* && $app_unit_new == *OpenFile=*:muse-key:read-only* ]]
+[[ $(muse_dynamic_role_unit "$run" app "$worker" previous) == *StandardInput=file:* ]]
+[[ $(muse_dynamic_role_unit "$run" app "$worker" nss) == *ownership-v2.sh* && $app_unit_new == *ownership-v3.sh* ]]
+(
+  name=$(muse_dynamic_user "$run")
+  id() { return 1; }
+  timeout() { [[ ${!#} == "$app" ]] && echo "$unit_uid"; }
+  busctl() { [[ $* == *"LookupDynamicUserByName s $name" && -n $reply ]] && echo "$reply"; }
+  readlink() { return 1; }
+  stat() { echo "$runtime"; }
+  unit_uid=61322 reply= runtime=65534:65534:700:directory
+  [[ $(muse_ws_dynamic_uid "$name" "$run") == 61322 ]]
+  unit_uid=4294967295 reply='u 62301'
+  [[ $(muse_ws_dynamic_uid "$name" "$run") == 62301 ]]
+  reply='u 0'
+  if muse_ws_dynamic_uid "$name" "$run"; then exit 1; fi
+  reply=
+  if muse_ws_dynamic_uid "$name" "$run"; then exit 1; fi
+  runtime=62222:62222:700:directory
+  [[ $(muse_ws_dynamic_uid "$name" "$run") == 62222 ]]
+  readlink() {
+    case $1 in
+      */direct:"$name") echo 62223 ;;
+      */direct:62223) echo "$reverse_name" ;;
+    esac
+  }
+  reverse_name=$name
+  [[ $(muse_ws_dynamic_uid "$name" "$run") == 62223 ]]
+  reverse_name=other
+  if muse_ws_dynamic_uid "$name" "$run"; then exit 1; fi
+  echo numeric_uid_without_nss=pass
+)
+fields=$(muse_app_failure_fields <<'FIELDS'
+Result=exit-code
+ExecStartPre={ argv[]=private-fixture ; status=0/SUCCESS ; } { status=89 ; }
+NRestarts=9
+ExecMainStatus=0
+StatusText=private-fixture
+FIELDS
+)
+[[ $fields == 'result=exit-code main_exit=0 pre_exit=89 restarts=9 stage=chown' ]]
+[[ $(muse_app_failure_fields <<< 'ExecMainStatus=226') == *stage=namespace ]]
+if grep -q 'ReadWritePaths' <<<"$app_unit_old"; then exit 1; fi
+bwrap --unshare-user --uid 0 --gid 0 --unshare-net --die-with-parent --clearenv \
+  --setenv PATH /usr/bin:/bin --setenv HOME /home/hatch --ro-bind /usr /usr \
+  --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin \
+  --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run --dir /home/hatch/workspace --dir /etc/profile.d \
+  --ro-bind "$t/functions" /functions --ro-bind "$bin" /verified --chdir /tmp bash -euo pipefail <<'TEST'
+source /functions
+[[ $muse_tailscale_mode == yes && -n $muse_device_key && -z $muse_prepared_connector ]]
+[[ $muse_dynamic_worker_body == *'--stateless'* ]]
+printf '%s\n' '{"jsonrpc":"2.0","id":8,"result":{"tools":[{"name":"start_process"}]}}' | muse_standard_mcp_reply tools
+if printf '%s\n' '{"jsonrpc":"2.0","id":8,"result":{"tools":[]}}' | muse_standard_mcp_reply tools; then exit 1; fi
+ws=$HOME/workspace
+chmod 0750 "$HOME"
+chmod 3777 "$ws"
+muse_workspace_guard
+[[ $(stat -c %a "$HOME") == 750 && $(stat -c %a "$ws") == 3777 ]]
+# Pre-migration layout that muse_ws_prepare must fold into the lent dir.
+mkdir -m 700 "$ws/bin" "$ws/path.d"
+printf '%s\n' '#!/bin/sh' 'echo demo' > "$ws/bin/muse-example"
+chmod 700 "$ws/bin/muse-example"
+printf 'mcp/rust/cargo/bin\r\n../../tmp\n$(touch /tmp/unwanted)\n' > "$ws/path.d/rust.path"
+ln -s /usr/bin/true "$ws/bin/unsafe"
+mkdir -p "$HOME/bin"
+touch "$HOME/bin/rustup"
+muse_ws_prepare
+[[ -d $ws/mcp && $(stat -c %a $ws/mcp) =~ ^(755|2755)$ && $(stat -c %u $ws/mcp) == 0 ]]
+[[ $(stat -c %a $ws/mcp/bin) =~ ^(755|2755)$ && $(stat -c %a $ws/mcp/rust) =~ ^(700|2700)$ ]]
+[[ $(stat -c %a $ws/mcp/path.d) =~ ^(755|2755)$ ]]
+[[ -f $ws/mcp/bin/muse-example && ! -e $ws/bin && ! -e $ws/path.d ]]
+[[ -f $ws/mcp/path.d/rust.path ]]
+[[ -f $ws/mcp/README.md && $(stat -c %u:%a $ws/mcp/README.md) == 0:644 ]]
+muse_ws_prepare
+mkdir -p "$ws/mcp/rust/cargo/bin"
+cp "$ws/mcp/bin/muse-example" "$ws/mcp/rust/cargo/bin/rustup"
+ln -s rustup "$ws/mcp/rust/cargo/bin/cargo"
+muse_workspace_path
+[[ ! -e /tmp/unwanted && ! -L $HOME/bin/unsafe && ! -L $HOME/bin/rustup ]]
+[[ $(PATH="$HOME/bin:$PATH" bash --norc --noprofile -c 'cargo') == demo ]]
+[[ $(stat -c %a "$ws/mcp/bin/muse-example") == 700 ]]
+ln -sfn "$ws/bin/muse-example" "$HOME/bin/muse-example"
+muse_workspace_path
+[[ $(readlink "$HOME/bin/muse-example") == "$ws/mcp/bin/muse-example" ]]
+rm -r "$HOME/bin" /etc/profile.d/muse-workspace-path.sh
+muse_workspace_path
+[[ $(. /etc/profile.d/muse-workspace-path.sh; muse-example; cargo) == $'demo\ndemo' ]]
+[[ -z $(. /etc/profile.d/muse-workspace-path.sh; echo "${HTTPS_PROXY-}") ]]
+pub=/run
+muse_ts_ssh_env
+[[ -z $(. /run/ssh-bashrc-v2; echo "${HTTPS_PROXY-}") ]]
+[[ $(SSH_CONNECTION=fixture; . /run/ssh-bashrc-v2; echo "$https_proxy") == http://127.0.0.1:17868 ]]
+chmod 0777 /home
+if muse_workspace_guard; then exit 1; fi
+[[ $muse_workspace_error == 'path=/home uid_gid_mode=0:0:777' ]]
+chmod 0755 /home
+echo workspace_path_reset=pass
+run=$muse_auto_generation
+base=$HOME/workspace/.muse-tailscale
+bin=$base/bin-muse-2
+socket=/tmp/local.sock
+mkdir -m 700 "$base" "$base/state" "$base/bin"
+touch "$base/bin/official"
+cp -a /verified "$bin"
+pub=/run
+store_id=$(stat -c %d:%i "$base")
+muse_ts_launcher > /tmp/launcher
+if (cd "$base" && bash /tmp/launcher daemon "$socket" 1:2); then exit 1; fi
+(
+  store=$base
+  dir=/run
+  daemon=muse-ts-$run.service
+  app=muse-m-pc-app-$run.service
+  muse_standard_exact_loaded() { return 0; }
+  muse_provider_current_intent() { echo running; }
+  muse_standard_native_show() { echo ActiveState=inactive; }
+  muse_standard_native_reload() { return 0; }
+  (
+    worker=/run/muse-m-pc-worker-$run/worker.sh
+    mkdir "${worker%/*}"
+    printf 'checked\n' >"$worker"
+    chmod 644 "$worker"
+    muse_standard_native_show() {
+      if [[ -f /tmp/stopped ]]; then echo ActiveState=inactive
+      else printf 'ActiveState=activating\nSubState=auto-restart\n'; fi
+    }
+    timeout() { [[ ${*: -2} == "stop $app" ]] && touch /tmp/stopped; }
+    muse_standard_native_start() { [[ $1 == "$app" && -f /tmp/stopped ]]; }
+    for form in previous nss; do
+      rm -f /tmp/stopped
+      muse_dynamic_role_unit "$run" app "$worker" "$form" >"$dir/$app"
+      chmod 644 "$dir/$app"
+      muse_dynamic_app_unit_upgrade "$run" "$dir" "$app" "$worker" '' '' $'checked\n'
+      muse_dynamic_checked_file "$dir/$app" 644 "$(muse_dynamic_role_unit "$run" app "$worker")"$'\n'
+    done
+    echo app_auto_restart_migration=pass
+  )
+  for role in daemon funnel; do
+    unit=muse-$role-$run.service
+    for form in legacy previous official muse1; do
+      [[ $role == funnel && $form == previous ]] && continue
+      muse_ts_unit "$role" "$form" > "$dir/$unit"
+      chmod 644 "$dir/$unit"
+      new=$(muse_ts_unit "$role")
+      muse_ts_upgrade_unit "$unit" "$role" "$new"$'\n'
+      muse_dynamic_checked_file "$dir/$unit" 644 "$new"$'\n'
+      printf 'unexpected\n' >> "$dir/$unit"
+      if muse_ts_upgrade_unit "$unit" "$role" "$new"$'\n'; then exit 1; fi
+    done
+  done
+  printf 'old\n' > "$dir/ts-launch.sh"
+  muse_dynamic_publish "$dir/ts-launch-muse-2.sh" "$(muse_ts_launcher)"$'\n'
+  [[ $(<"$dir/ts-launch.sh") == old && -f $base/bin/official ]]
+  printf 'unexpected\n' >> "$dir/ts-launch-muse-2.sh"
+  if muse_dynamic_publish "$dir/ts-launch-muse-2.sh" "$(muse_ts_launcher)"$'\n'; then exit 1; fi
+  rm -f -- "$dir/ts-launch-muse-2.sh"
+  echo tailscale_unit_migration=pass
+)
+start() {
+  (cd "$base" && exec bash /tmp/launcher daemon "$socket" "$store_id") >/dev/null 2>&1 &
+  pid=$!
+  for i in {1..80}; do [[ ! -S $socket ]] || break; sleep .05; done
+  [[ $(muse_ts_status) == NeedsLogin ]]
+}
+start
+[[ /proc/$pid/cwd -ef $base ]]
+muse_ts_cli 1 set --ssh
+muse_ts_register || :
+muse_ts_cli 1 debug prefs | jq -e '.RunSSH and .Hostname=="muse-mcp" and (.CorpDNS|not)' >/dev/null
+kill "$pid"
+wait "$pid"
+start
+# No profile is committed without control-plane registration. The attempt
+# marker must still prevent submission after restarting an unregistered node.
+[[ -d $base/enrollment ]]
+kill "$pid"
+wait "$pid"
+marker=registration_absent
+ps=fake
+app=fake
+dir=/run
+backend=NeedsLogin
+muse_ts_service() { touch "/tmp/$2"; }
+muse_ts_status() { echo "$backend"; }
+muse_rust_tick() { muse_rust_status=pending; }
+muse_ts_cli() {
+  case $2 in
+    status) printf '%s\n' "$peer" ;;
+    set) [[ $3 == --ssh || $3 == --exit-node=* ]] ;;
+    funnel) echo '{"Foreground":{"abc":{"AllowFunnel":{"muse-mcp.demo.ts.net:443":true},"Web":{"muse-mcp.demo.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:17866"}}}}}}}' ;;
+    *) touch /tmp/unexpected; return 1 ;;
+  esac
+}
+peer='{"Peer":{"k":{"ID":"p","DNSName":"fixture-pc.demo.ts.net.","TailscaleIPs":["100.101.102.103"],"ExitNodeOption":true,"ExitNode":true,"Online":true}},"ExitNodeStatus":{"ID":"p","Online":true}}'
+[[ $(muse_exit_status) == selected ]]
+[[ $(peer=${peer/fixture/other}; muse_exit_status) == unavailable ]]
+[[ $(peer=${peer/\"Online\":true/\"Online\":false}; muse_exit_status) == offline ]]
+[[ $(peer=${peer/\"ExitNode\":true/\"ExitNode\":false}; muse_exit_status) == select ]]
+muse_standard_owns_listener() { return 0; }
+session=0123456789abcdef0123456789abcdef
+egress_session=abcdef0123456789abcdef0123456789
+egress_http=200
+egress_curl=0
+muse_standard_process_stamp() {
+  if [[ $1 == "$funnel" ]]; then printf '123\t%s\n' "$session"
+  elif [[ $1 == "$daemon" ]]; then printf '321\t%s\n' "$egress_session"
+  else echo fake; fi
+}
+muse_egress_probe_start() {
+  mkdir -p "${1%/*}"
+  printf '%s egress http=%s curl=%s tls=1.2 total=2.5\n' "$egress_session" "$egress_http" "$egress_curl" > "$1"
+}
+muse_ts_probe_start() {
+  mkdir -p "${3%/*}"
+  printf '%s %s %s dns=0.001 tcp=0.3 tls=5.7 first=6.0 total=6.1\n' "$1" "$2" "$response" > "$3"
+}
+muse_standard_mcp_probe() { return 0; }
+muse_ts_denied() { [[ $deny == yes ]]; }
+status=$HOME/workspace/muse-hook-status/status.txt
+muse_ts_tick || [[ $? == 2 ]]
+grep -q reauthentication_required "$status"
+[[ ! -e /tmp/unexpected ]]
+backend=muse-mcp.demo.ts.net
+deny=no
+muse_ts_tick || [[ $? == 2 ]]
+grep -q mcp_auth_check_failed "$status"
+[[ ! -e /tmp/funnel ]]
+deny=yes
+response='http=000 curl=28'
+muse_ts_tick || [[ $? == 2 ]]
+grep -q https_probe_pending "$status"
+response='http=401 curl=0'
+muse_ts_tick || [[ $? == 2 ]]
+grep -q 'https_probe_failed http=000 curl=28' "$status"
+session=1123456789abcdef0123456789abcdef
+muse_ts_tick || [[ $? == 2 ]]
+grep -q https_probe_pending "$status"
+touch -d '5 minutes ago' "/run/muse-ts-$run/https-probe"
+muse_ts_tick || [[ $? == 2 ]]
+grep -q https_probe_pending "$status"
+[[ $(muse_ts_tick) == muse_helper_v1_ok ]]
+grep -Fq 'upstream=https://muse-mcp.demo.ts.net/mcp' "$status"
+[[ -f /tmp/funnel ]]
+[[ ! -e $base/resolv.conf ]]
+egress_http=200
+egress_curl=0
+[[ $(muse_ts_tick) == muse_helper_v1_ok ]]
+grep -Fq 'unauthenticated_http=401 egress=ok' "$status"
+(
+  peer=${peer/\"Online\":true/\"Online\":false}
+  [[ $(muse_ts_tick) == muse_helper_v1_ok ]]
+  grep -Fq 'egress=exit_offline rust=pending' "$status"
+)
+egress_http=000
+egress_curl=35
+[[ $(muse_ts_tick) == muse_helper_v1_ok ]]
+[[ $(muse_ts_tick) == muse_helper_v1_ok ]]
+grep -Fq 'egress=failed_curl=35' "$status"
+egress_session=ffffffffffffffffffffffffffffffff
+muse_ts_tick >/dev/null || [[ $? == 2 ]]
+grep -Fq 'egress=probe_pending' "$status"
+printf 'egress exit_node=pass\n'
+
+(
+  response='http=000 curl=35'
+  [[ $(muse_ts_tick) == muse_helper_v1_ok ]]
+  muse_egress_input=(end)
+  muse_ts_tick || [[ $? == 2 ]]
+  grep -Fq 'proxy=unavailable' "$status"
+  eval "$(declare -f muse_ts_proxy_probe | sed 's@/usr/bin/curl@fake_curl@')"
+  fake_curl() {
+    [[ $HTTPS_PROXY == http://user:fixture@proxy:3128 && $* != *fixture* &&
+       $* != *X-API-Key* && $* != *--insecure* && $* != *--location* &&
+       ${!#} == https://muse-mcp.demo.ts.net/mcp ]] || return 1
+    printf '%s' "$reply"
+  }
+  muse_egress_input=('HTTPS_PROXY=http://user:fixture@proxy:3128' end)
+  for reply in '407 000 56' '200 200 0' '200 401 35' '000 401 0' 'fixture'; do
+    muse_ts_tick || [[ $? == 2 ]]
+    grep -q https_probe_failed "$status"
+    if grep -q fixture "$status"; then exit 1; fi
+  done
+  reply='200 401 0'
+  [[ $(muse_ts_tick) == muse_helper_v1_ok ]]
+  grep -Fq 'unauthenticated_http=401 via=proxy' "$status"
+  echo tailscale_proxy_probe=pass
+)
+backend=muse-mcp.other.ts.net
+muse_ts_tick || [[ $? == 2 ]]
+grep -q identity_mismatch "$status"
+printf x >> "$bin/tailscale"
+muse_ts_tick || [[ $? == 2 ]]
+grep -q binary_integrity_failed "$status"
+echo tailscale_offline=pass
+TEST
+
+# No workspace mounts or mount privileges.
+bwrap --unshare-user --uid 0 --gid 0 --unshare-net --die-with-parent --clearenv \
+  --setenv PATH /usr/bin:/bin --setenv HOME /home/hatch --ro-bind /usr /usr \
+  --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin \
+  --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run --dir /etc/profile.d \
+  --dir /home/hatch/workspace \
+  --ro-bind "$t/functions" /functions --chdir /tmp bash -euo pipefail <<'TEST'
+source /functions
+chmod 2770 "$HOME" "$HOME/workspace"
+# Only HOME needs a simulated GID. The workspace really is 0:0:2770.
+shared=$HOME
+stat() {
+  if [[ $1 == -c && $2 == %u:%g:%a && $4 == "$shared" ]]; then
+    command stat "$@" | sed 's/^0:0:/0:65534:/'
+  else command stat "$@"; fi
+}
+muse_workspace_guard
+muse_ws_prepare
+muse_workspace_path
+[[ $(stat -c %a "$HOME") == 2770 && $(stat -c %a "$HOME/workspace") == 2770 ]]
+[[ -d $HOME/workspace/mcp/bin && -d $HOME/workspace/mcp/path.d ]]
+shared=$HOME/workspace
+if muse_workspace_guard; then exit 1; fi
+[[ $muse_workspace_error == "path=$HOME uid_gid_mode=0:0:2770" ]]
+chmod 2750 "$HOME"
+if muse_workspace_guard; then exit 1; fi
+[[ $muse_workspace_error == "path=$HOME/workspace uid_gid_mode=0:65534:2770" ]]
+shared=$HOME
+chmod 2770 "$HOME"
+muse_workspace_guard
+mv "$HOME/workspace" "$HOME/replaced"
+ln -s "$HOME/replaced" "$HOME/workspace"
+if muse_workspace_guard; then exit 1; fi
+echo shared_home_guard=pass
+TEST
