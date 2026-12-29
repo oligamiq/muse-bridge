@@ -25,6 +25,10 @@ ChatGPTから届くように、Museにインターネットから接続できる
 <a id="connect"></a>
 ## `status=ready` の後：ChatGPTで使う
 
+**先にMuseアプリで `workspace` → `muse-hook-status` → `status.txt` を開き、`status=ready` を確認してください。** 初回は5〜10分が目安です。`status=downloading` の間は、GitHubの認証が終わってもChatGPTがツール一覧を取得できません。
+
+すでに「接続できませんでした」「アプリを更新できませんでした。もう一度お試しください」と表示され、[ChatGPT Plugins](https://chatgpt.com/plugins) に作成したプラグインがある場合は、**`status=ready` になってから、そのプラグインの「ツールを更新」を押してください。** まずはプラグインを削除せず、再認証もせずに試せます。ツールが表示されたら手順4のインストールに進みます。
+
 1. Muse Bridgeの「登録」から、**ChatGPT (OAuth)** の右にある `https://…workers.dev/mcp/sh` をコピーします。末尾の `/sh` も含めます。`…ts.net/mcp` や `127.0.0.1` はここでは使いません。
 2. [ChatGPT Plugins](https://chatgpt.com/plugins) → **＋** → **Add custom MCP server** を選びます。名前は `Muse`、説明は「Museの作業フォルダを操作する」などと入力します。
 3. **Connection** に先ほどの公開URLを入力し、認証は **OAuth** を選びます。警告を読み、内容に同意できる場合に **I understand and want to continue** → **Create as a plugin** と進みます。

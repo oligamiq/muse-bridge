@@ -27,6 +27,8 @@
 | `identity_mismatch` | Tailscaleの端末一覧で名前の重複や変更を確認。別端末に誤接続しないため公開が保留されている |
 | `exit_offline` / `exit_unavailable` | 選んだPCの電源・スリープ・Tailscaleの接続と承認、端末名を確認 |
 | `rust=pending` が続く | 先に `egress=ok` が出るか確認。PCがスリープすると取得が中断することがある |
+| ChatGPTで認証後に「接続できませんでした」 | **Museアプリ** の `workspace` → `muse-hook-status` → `status.txt` を確認。初回の準備は5〜10分が目安。`status=ready` になったら、[ChatGPT Plugins](https://chatgpt.com/plugins) の一覧に作成したプラグインがあれば「ツールを更新」を押す |
+| ChatGPTで「アプリを更新できませんでした。もう一度お試しください」 | `status=downloading` なら準備中。`reason=budget` は次の定期実行でダウンロードを再開するという意味。`status=ready` になってから、削除や再認証をせずに「ツールを更新」をもう一度試す |
 | `ready` なのにChatGPTで使えない | `…workers.dev/mcp/sh` の末尾、GitHubのユーザー名、プラグインのインストールを確認。`unauthenticated_http=401` は鍵なしの接続を拒否できたという正常な結果で、ChatGPTのログイン成功は別途確認が必要 |
 
 ## 通信許可が何度も出る・見逃した
