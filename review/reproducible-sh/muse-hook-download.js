@@ -92,11 +92,11 @@ async function poll() {
     items.push({ name: `${digest(url)}.tgz`, url, hash, limit: 50000000 })
   const tailscale = process.argv[3] === 'tailscale'
   if (tailscale) items.splice(0, items.length, {
-    name: 'tailscale-muse-3.tgz', limit: 50000000,
-    url: 'https://github.com/oligamiq/tailscale-muse/releases/download/muse-v1.104.5-3/tailscale-muse-linux-amd64.tgz',
-    hash: '768839949a724cbd61607cf7ecf87ee9172d29e57e2151647c739e9849da8e4c'
+    name: 'tailscale-muse-4.tgz', limit: 50000000,
+    url: 'https://github.com/oligamiq/tailscale-muse/releases/download/muse-v1.104.5-4/tailscale-muse-linux-amd64.tgz',
+    hash: '95a3f761eed083ea58c81cdfec35100c07ca95187096845b3b3ef7fcdd643ec9'
   })
-  const stalled = `${workspace}/${tailscale ? 'tailscale-muse-3-' : ''}stalled.json`
+  const stalled = `${workspace}/${tailscale ? 'tailscale-muse-4-' : ''}stalled.json`
   let previous
   if (fs.existsSync(stalled)) {
     try { previous = JSON.parse(fs.readFileSync(stalled, 'utf8')) } catch {}

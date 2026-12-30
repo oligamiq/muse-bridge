@@ -72,7 +72,8 @@ async function connect([role, servername, port, ip]) {
   }
   return new Promise(resolve => {
     if (port !== 443) throw Error('unexpected direct TCP port')
-    const socket = tls.connect({host:servername, port, family:4, servername,
+    // Use the same IPv4 as the DERP dialer while retaining DNS-name TLS checks.
+    const socket = tls.connect({host:ip || servername, port, family:4, servername,
       minVersion:'TLSv1.2', rejectUnauthorized:true})
     const finish = result => {
       clearTimeout(timer)

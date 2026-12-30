@@ -187,15 +187,15 @@ muse_ts_bins_ok() (
     [[ -f $f && ! -L $f && $(stat -c %u:%a:%h "$f") == "$EUID:700:1" ]] || return 1
   done
   timeout -k 0.1 1.6 sha256sum --check --status <<'HASHES'
-ce2269322a783a2994131bcbd04c8ff10e3187383d229940e6d6612868e92c31  tailscale
-9395494615918b3c94c33aefaac05ce2b4dfc52665b7bcbaa1f25f14d9653acf  tailscaled
+ecfe5498c91e9dd3cd3d2668713c765d397149956926508ea3ecaca987a01822  tailscale
+6982542b9ceaa3c8cc3d42fe8562b6826c00219906caafc940e590eec793ceaa  tailscaled
 HASHES
 )
 
 muse_ts_install() (
   local archive=$1 destination=$2 scratch
   [[ ! -e $destination && ! -L $destination && -f $archive && ! -L $archive ]] || return 1
-  printf '%s  %s\n' 768839949a724cbd61607cf7ecf87ee9172d29e57e2151647c739e9849da8e4c "$archive" |
+  printf '%s  %s\n' 95a3f761eed083ea58c81cdfec35100c07ca95187096845b3b3ef7fcdd643ec9 "$archive" |
     sha256sum --check --status || return 1
   scratch=$(mktemp -d "${destination%/*}/.install.XXXXXXXX") || return 1
   trap 'rm -rf -- "$scratch"' EXIT
@@ -213,14 +213,14 @@ muse_ts_launch() {
   local role=$1 socket=$2 expected=$3
   [[ $(stat -c %d:%i .) == "$expected" && $(stat -c %u:%a .) =~ ^0:(700|2700)$ &&
      -d state && ! -L state && $(stat -c %u:%a state) =~ ^0:(700|2700)$ ]] || return 1
-  muse_ts_bins_ok ./bin-muse-3 || return 1
+  muse_ts_bins_ok ./bin-muse-4 || return 1
   case $role in
     daemon)
       local -a proxy=()
       if [[ ! -f ../mcp/tools/no-exit ]]; then proxy=(--outbound-http-proxy-listen=127.0.0.1:17868); fi
-      exec ./bin-muse-3/tailscaled --tun=userspace-networking --statedir=/proc/self/cwd/state --socket="$socket" --no-logs-no-support "${proxy[@]}" ;;
-    funnel) exec ./bin-muse-3/tailscale --socket="$socket" funnel --https=443 http://127.0.0.1:17866 ;;
-    serve) exec ./bin-muse-3/tailscale --socket="$socket" serve --https=443 http://127.0.0.1:17866 ;;
+      exec ./bin-muse-4/tailscaled --tun=userspace-networking --statedir=/proc/self/cwd/state --socket="$socket" --no-logs-no-support "${proxy[@]}" ;;
+    funnel) exec ./bin-muse-4/tailscale --socket="$socket" funnel --https=443 http://127.0.0.1:17866 ;;
+    serve) exec ./bin-muse-4/tailscale --socket="$socket" serve --https=443 http://127.0.0.1:17866 ;;
     *) return 1 ;;
   esac
 }
@@ -232,8 +232,9 @@ muse_ts_launcher() {
 }
 
 muse_ts_unit() {
-  local role=$1 form=${2-} script=ts-launch-muse-3.sh
+  local role=$1 form=${2-} script=ts-launch-muse-4.sh
   case $form in
+    muse3) script=ts-launch-muse-3.sh; form= ;;
     muse2) script=ts-launch-muse-2.sh; form= ;;
     muse1) script=ts-launch-muse-1.sh ;;
     '') ;;
@@ -250,7 +251,12 @@ muse_ts_unit() {
     printf 'RuntimeDirectory=muse-ts-%s\nRuntimeDirectoryMode=0700\n' "$run"
     if [[ -z $form ]]; then
       printf 'Environment=TS_MUSE_DERP_REGIONS=%s\n' "${3-${muse_regions-tok,ord}}"
-      if [[ $script == ts-launch-muse-3.sh ]]; then printf 'Environment=TS_FORCE_NOISE_443=true\n'; fi
+      if [[ $script != ts-launch-muse-2.sh ]]; then printf 'Environment=TS_FORCE_NOISE_443=true\n'; fi
+      if [[ $script == ts-launch-muse-4.sh ]]; then
+        local snapshot=${5-$muse_region_map}
+        [[ ${#snapshot} -le 65536 && $snapshot =~ ^[A-Za-z0-9+/]+=*$ ]] || return 1
+        printf 'Environment=TS_MUSE_DERP_MAP=%s\nRestrictAddressFamilies=~AF_INET6\n' "$snapshot"
+      fi
       # The launcher reads no-exit only at startup. Include its mode in the
       # unit so a change survives interrupted ticks, even without an MCP app.
       local proxy=off
@@ -278,18 +284,20 @@ muse_ts_unit() {
 # forces the verified daemon to restart once with the same state directory.
 muse_ts_upgrade_unit() (
   local unit=$1 role=$2 body=$3 old view tmp form
-  local prev version
+  local prev version snapshot
   [[ -f $dir/$unit && ! -L $dir/$unit ]] || return 1
   prev=$(sed -n 's/^Environment=TS_MUSE_DERP_REGIONS=//p' "$dir/$unit") || return 1
   if [[ $prev =~ ^[a-z0-9:,]{1,1024}$ ]]; then
-    for version in '' muse2; do
+    snapshot=$(sed -n 's/^Environment=TS_MUSE_DERP_MAP=//p' "$dir/$unit") || return 1
+    for version in '' muse3 muse2; do
+      if [[ -z $version && -z $snapshot ]]; then continue; fi
       for form in on off unmarked; do
-        old=$(muse_ts_unit "$role" "$version" "$prev" "$form")$'\n' || return 1
+        old=$(muse_ts_unit "$role" "$version" "$prev" "$form" "$snapshot")$'\n' || return 1
         if muse_dynamic_checked_file "$dir/$unit" 644 "$old"; then break 2; fi
       done
     done
   else
-    for form in muse2 muse1 official previous legacy; do
+    for form in muse3 muse2 muse1 official previous legacy; do
       old=$(muse_ts_unit "$role" "$form")$'\n' || return 1
       if muse_dynamic_checked_file "$dir/$unit" 644 "$old"; then break; fi
     done
@@ -678,8 +686,8 @@ muse_ts_tick() (
   set +x
   umask 077
   local store=$HOME/workspace/.muse-tailscale store_id launcher base=. daemon=muse-ts-$run.service funnel=muse-funnel-$run.service
-  local socket=/run/muse-ts-$run/local.sock bin=$base/bin-muse-3 dns path rc tmp muse_probe_via= muse_probe_egress=
-  local archive=/run/muse-public-download-$run/tailscale-muse-3.tgz
+  local socket=/run/muse-ts-$run/local.sock bin=$base/bin-muse-4 dns path rc tmp muse_probe_via= muse_probe_egress=
+  local archive=/run/muse-public-download-$run/tailscale-muse-4.tgz
   wait_ts() { muse_auto_note waiting_for_readiness "focus=tailscale $1"; exit 2; }
   muse_workspace_guard || wait_ts "workspace_untrusted $muse_workspace_error"
   cd -P -- "$HOME/workspace" && [[ $PWD == "$HOME/workspace" && $(stat -c %u .) == 0 ]] || wait_ts workspace_changed
@@ -698,7 +706,7 @@ muse_ts_tick() (
     wait_ts binaries_verified
   fi
   muse_ts_bins_ok "$bin" 2>/dev/null || wait_ts binary_integrity_failed
-  launcher=$(muse_ts_launcher) && muse_dynamic_publish "$pub/ts-launch-muse-3.sh" "$launcher"$'\n' || wait_ts launcher_unavailable
+  launcher=$(muse_ts_launcher) && muse_dynamic_publish "$pub/ts-launch-muse-4.sh" "$launcher"$'\n' || wait_ts launcher_unavailable
   if [[ $marker != registration_absent ]]; then
     muse_dynamic_checked_file "$dir/$con" 644 "$muse_prepared_connector_unit" &&
       muse_standard_exact_loaded "$con" "$dir/$con" || wait_ts unknown_connector
@@ -752,7 +760,7 @@ muse_ts_tick() (
   other_unit=muse-$other-$run.service
   if [[ -e $dir/$other_unit ]]; then
     local version
-    for version in '' muse2 muse1; do
+    for version in '' muse3 muse2 muse1; do
       old_body=$(muse_ts_unit "$other" "$version")$'\n'
       if muse_dynamic_checked_file "$dir/$other_unit" 644 "$old_body"; then break; fi
     done

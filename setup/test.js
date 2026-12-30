@@ -5,6 +5,8 @@ import { build, fallback, recommend } from './build.js'
 import { githubLink } from './github.js'
 import { deploy } from './deploy.js'
 import fs from 'node:fs'
+import tls from 'node:tls'
+import { EventEmitter } from 'node:events'
 import { check, destinations } from '../review/reproducible-sh/muse-permissions.js'
 
 const cfg = {host:'muse-demo',regions:'tok,ord',mcp:true,ssh:true,rust:false,funnel:true,reauth:false}
@@ -53,6 +55,25 @@ assert(pairs.includes(`${tok.nodes[0].host}:3478`))
 for(const host of ['github.com','release-assets.githubusercontent.com','registry.npmjs.org',
   'muse-demo.demo.ts.net','index.crates.io','static.rust-lang.org','ziglang.org']) assert(pairs.includes(`${host}:443`))
 assert(!endpoints.some(([role,h])=>role==='exit'||role==='funnel'||h==='registry.npmjs.org'))
+// Inspect the literal destination and the independently verified TLS identity.
+const tlsConnect=tls.connect
+try {
+  const options=[]
+  tls.connect=opts=>{
+    options.push(opts)
+    const socket=new EventEmitter()
+    socket.destroy=()=>{}
+    queueMicrotask(()=>socket.emit('secureConnect'))
+    return socket
+  }
+  const probes=planned.filter(([role])=>['control','tok','funnel'].includes(role))
+  assert.deepEqual(await check(probes,[]),['ok','ok','ok'])
+  for(const [i,[,name,port,ip]] of probes.entries()){
+    assert.deepEqual(options[i],{host:ip||name,port,family:4,servername:name,
+      minVersion:'TLSv1.2',rejectUnauthorized:true})
+  }
+} finally {tls.connect=tlsConnect}
+console.log('derp_ipv4_and_tls_identity=pass')
 assert.throws(()=>generate({tailnet:'example.com'}))
 let calls=0
 const statuses=await check(endpoints,['ok','denied','pending'],async()=>{calls++;return 'ok'})

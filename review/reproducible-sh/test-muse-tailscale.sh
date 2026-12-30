@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline. Argument: tailscale-muse-linux-amd64.tgz from muse-v1.104.5-3
+# Offline. Argument: tailscale-muse-linux-amd64.tgz from muse-v1.104.5-4
 set -euo pipefail
 umask 077
 here=$(cd -P "$(dirname "$0")" && pwd)
@@ -27,7 +27,7 @@ source "$here/muse-tailscale.sh"
 bin=$t/bin
 muse_ts_install "$1" "$bin"
 [[ $("$bin/tailscaled" --version) == *-muse* ]]
-grep -q 'tailscale-muse/releases/download/muse-v1.104.5-3/' "$t/functions"
+grep -q 'tailscale-muse/releases/download/muse-v1.104.5-4/' "$t/functions"
 grep -q "$(sha256sum "$1" | cut -d' ' -f1)" "$here/muse-hook-download.js"
 run=4d790870e486c076c563ade6b8014d2e
 app=muse-m-pc-app-$run.service
@@ -37,6 +37,7 @@ base=$t
 store=$t
 store_id=$(stat -c %d:%i "$store")
 pub=$t
+muse_region_map=$(base64 -w0 "$here/derp.json")
 printf '[Service]\nExecStart=/usr/bin/true\n' > "$t/$app"
 muse_ts_unit daemon > "$t/$daemon"
 muse_ts_unit funnel > "$t/muse-funnel-$run.service"
@@ -48,8 +49,10 @@ daemon_prev=$(muse_ts_unit daemon previous)
 [[ $daemon_prev != "$(<"$t/$daemon")" ]] || exit 1
 if grep -q 'BindReadOnlyPaths' <<<"$daemon_prev"; then exit 1; fi
 launcher_text=$(muse_ts_launcher)
-grep -Fq './bin-muse-3/tailscaled' <<<"$launcher_text"
-grep -Fq '/ts-launch-muse-3.sh' "$t/$daemon"
+grep -Fq './bin-muse-4/tailscaled' <<<"$launcher_text"
+grep -Fq '/ts-launch-muse-4.sh' "$t/$daemon"
+grep -Fxq 'RestrictAddressFamilies=~AF_INET6' "$t/$daemon"
+grep -Fxq "Environment=TS_MUSE_DERP_MAP=$muse_region_map" "$t/$daemon"
 grep -Fxq 'Environment=TS_FORCE_NOISE_443=true' "$t/$daemon"
 grep -q 'outbound-http-proxy-listen=127.0.0.1:17868' <<<"$launcher_text"
 bash -n <<<"$launcher_text"
@@ -232,7 +235,7 @@ JS
   echo permission_batches=pass
 )
 base=$HOME/workspace/.muse-tailscale
-bin=$base/bin-muse-3
+bin=$base/bin-muse-4
 socket=/tmp/local.sock
 mkdir -m 700 "$base" "$base/state" "$base/bin"
 touch "$base/bin/official"
@@ -272,8 +275,16 @@ if (cd "$base" && bash /tmp/launcher daemon "$socket" 1:2); then exit 1; fi
   )
   for role in daemon funnel serve; do
     unit=muse-$role-$run.service
-    for form in legacy previous official muse1 muse2 unmarked on off v2-on v2-off v2-unmarked; do
+    for form in legacy previous official muse1 muse2 muse3 unmarked on off v2-on v2-off v2-unmarked v3-on v3-off map-change; do
       case "$form" in
+        map-change)
+          [[ $role == daemon ]] || continue
+          muse_ts_unit daemon '' tok:7e on W10= > "$dir/$unit" ;;
+        v3-*)
+          [[ $role == daemon ]] || continue
+          muse_ts_unit daemon muse3 tok:7e "${form#v3-}" > "$dir/$unit"
+          grep -q TS_FORCE_NOISE "$dir/$unit"
+          if grep -q TS_MUSE_DERP_MAP "$dir/$unit"; then exit 1; fi ;;
         v2-*)
           [[ $role == daemon ]] || continue
           muse_ts_unit daemon muse2 tok:7e "${form#v2-}" > "$dir/$unit"
@@ -296,11 +307,13 @@ if (cd "$base" && bash /tmp/launcher daemon "$socket" 1:2); then exit 1; fi
   done
   printf 'old\n' > "$dir/ts-launch.sh"
   printf 'old\n' > "$dir/ts-launch-muse-2.sh"
-  muse_dynamic_publish "$dir/ts-launch-muse-3.sh" "$(muse_ts_launcher)"$'\n'
+  printf 'old\n' > "$dir/ts-launch-muse-3.sh"
+  muse_dynamic_publish "$dir/ts-launch-muse-4.sh" "$(muse_ts_launcher)"$'\n'
   [[ $(<"$dir/ts-launch.sh") == old && $(<"$dir/ts-launch-muse-2.sh") == old && -f $base/bin/official ]]
-  printf 'unexpected\n' >> "$dir/ts-launch-muse-3.sh"
-  if muse_dynamic_publish "$dir/ts-launch-muse-3.sh" "$(muse_ts_launcher)"$'\n'; then exit 1; fi
-  rm -f -- "$dir/ts-launch-muse-3.sh"
+  [[ $(<"$dir/ts-launch-muse-3.sh") == old ]]
+  printf 'unexpected\n' >> "$dir/ts-launch-muse-4.sh"
+  if muse_dynamic_publish "$dir/ts-launch-muse-4.sh" "$(muse_ts_launcher)"$'\n'; then exit 1; fi
+  rm -f -- "$dir/ts-launch-muse-4.sh"
   echo tailscale_unit_migration=pass
 )
 start() {

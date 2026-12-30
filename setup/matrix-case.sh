@@ -47,7 +47,7 @@ profile() (
   units=/run/systemd/system
   local app=muse-m-pc-app-$run.service daemon=muse-ts-$run.service
   local dnsName=muse-demo.demo.ts.net
-  mkdir -p -m 700 "$store" "$store/bin-muse-3" "/run/muse-ts-$run"
+  mkdir -p -m 700 "$store" "$store/bin-muse-4" "/run/muse-ts-$run"
   if [[ $auth != first ]]; then
     mkdir -p "$store/enrollment"
     printf %s "$dnsName" >"$store/identity"
@@ -130,6 +130,8 @@ profile() (
   fi
   grep -Fxq "Environment=TS_MUSE_DERP_REGIONS=$regions" "$units/$daemon" || fail regions
   grep -Fxq 'Environment=TS_FORCE_NOISE_443=true' "$units/$daemon" || fail control
+  grep -Fxq "Environment=TS_MUSE_DERP_MAP=$muse_region_map" "$units/$daemon" || fail snapshot
+  grep -Fxq 'RestrictAddressFamilies=~AF_INET6' "$units/$daemon" || fail families
   [[ -e /tmp/$daemon && $(<"/tmp/$daemon.proxy") == "$exitMode" ]] || fail daemon-proxy
   if [[ $exitMode == ok ]]; then [[ -e /tmp/selected ]] || fail selection
   else [[ ! -e /tmp/selected ]] || fail clearing; fi

@@ -31,6 +31,14 @@ node setup/matrix.js restart
 MATRIX_JOBS=1 node setup/matrix.js change 1 '^ssh-none->ssh-exit$'
 ```
 
+## IPv4とDNS復旧先を限定した版（2026-12-30、Linux）
+
+公開用テンプレート SHA-256 `c00c134c783cf8e8120eeeba8f128f0c054a7dccf79b4be92adafe5eba3047b4`。
+
+- `transport` はSSH単独とFunnel＋SSH＋Rustの代表96/96、最長1.928秒。`restart` は模擬15/15、`change` は代表4/4、生成APIは153件生成・72件拒否。
+- v3のunit 18通りを旧コードの出力と比較して一致。v4公開アーカイブで閉域起動・移行試験に合格。IPv6ソケットを禁止したsystemdユーザーサービスでも未登録の実物デーモンが `NeedsLogin` に到達。
+- ループバックのTLS試験では接続ポートを未使用の高位ポートに差し替え、ホスト名一致で成功、不一致で失敗。[PCでのDNS復旧試験](muse-network-notes.md)も実施。更新後のMuse実機での長時間の許可要求は未確認。
+
 ## Captive Portal 検出を除外した版（2026-12-30、Linux）
 
 公開用テンプレート `52ef64c989f746a46d934cef20938d7754fa33a6fc2c01568768a1c25f16a86a`（SHA-256）。

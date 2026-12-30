@@ -34,6 +34,7 @@ button:disabled{opacity:.5}pre,output{white-space:pre-wrap;overflow-wrap:anywher
 <div hidden id="manual"><label>IPv4<input id="exitIP"></label><label>完全なDNS名<input id="exitName"></label></div>
 <label><input type="checkbox" id="rust"> Rust 1.88.0・Cargoを導入する（exit node必須）</label>
 <label>DERPの自動測定先<select id="mode"><option value="auto">自動</option><option value="manual">地域・サーバーを選択</option><option value="all">制限なし（多数の通信許可が発生します）</option></select></label>
+<small>DNS障害時の復旧にも、ここで選んだサーバーのIPv4だけを使います。実際の中継では他地域にも接続します。</small>
 <div id="source"></div><div id="regions" hidden></div>
 <label><input type="checkbox" id="retry"> この更新で通信確認を最初からやり直す（許可を見逃した場合）</label>
 <label>tailnet DNSサフィックス（例：example.ts.net）<input id="tailnet"></label>

@@ -44,9 +44,11 @@ export function build(cfg, map, device, key) {
     regions !== 'all' && !regions.split(',').every(v => valid.has(v))) throw Error('地域またはノードが一覧にありません')
   const funnelHost = funnel && cfg.tailnet ? `${host}.${cfg.tailnet}` : ''
   const endpoints = destinations(map, regions, {mcp, funnelHost, exit:!!exitIP, rust})
+  const snapshot = b64(JSON.stringify(map))
+  if (snapshot.length > 65536) throw Error('DERPマップが大きすぎます')
   const template = fs.readFileSync(new URL('template.txt', import.meta.url),'utf8').replaceAll('\r\n','\n')
   let body = gunzipSync(Buffer.from(template.split('\n').filter(x => x.startsWith('#|')).map(x => x.slice(2)).join(''),'base64')).toString()
-  const vars = { host, regions, ssh, mcp, funnel, funnel_host:funnelHost, rust, reauth, retry:cfg.retry || '0', region_map: b64(JSON.stringify(map)),
+  const vars = { host, regions, ssh, mcp, funnel, funnel_host:funnelHost, rust, reauth, retry:cfg.retry || '0', region_map: snapshot,
     device_key: device ? b64(device + '\n') : '', prepared_upstream: b64(key + '\n'),
     egress_exit_ip: exitIP, egress_exit_name: exitName }
   for (const [name, value] of Object.entries(vars)) {
