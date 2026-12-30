@@ -160,6 +160,7 @@ if [[ $build_native_auto == yes ]]; then
     [[ -z $egress_exit_ip && -z $egress_exit_name || $egress_exit_ip =~ ^100\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ && $egress_exit_name =~ ^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net$ ]] || reject exit_node
     printf 'readonly muse_host=muse-mcp\nreadonly muse_regions=tok,ord\nreadonly muse_ssh=yes\nreadonly muse_mcp=yes\nreadonly muse_funnel=yes\nreadonly muse_rust=%s\nreadonly muse_reauth=no\n' \
       "$(if [[ -n $egress_exit_ip ]]; then echo yes; else echo no; fi)" >> "$tmp/append"
+    printf "readonly muse_funnel_host=''\n" >> "$tmp/append"
     printf 'readonly muse_retry=0\nreadonly muse_region_map=%s\nreadonly muse_permission_js=%q\n' \
       "$(base64 -w0 "$base_dir/derp.json")" "$(<"$base_dir/muse-permissions.js")" >> "$tmp/append"
     printf 'readonly muse_device_key=%q\nreadonly muse_egress_exit_ip=%q\nreadonly muse_egress_exit_name=%q\n' \

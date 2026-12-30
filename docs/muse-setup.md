@@ -105,6 +105,7 @@ node setup/start.js
 ## 使い始めてから
 
 - [MuseとChatGPTで同じファイルを編集する・次回も使える場所に保存する](muse-work.md#files)
+- [SSHやMCPが応答しないときにファイルで再起動する](muse-help.md#restart)
 - [接続できない・許可を見逃した・更新したい・利用をやめたい](muse-help.md)
 - [確認できたことと未確認のこと](muse-help.md#tested) · [通信環境の実測記録](muse-network-notes.md)
 - [ライセンス](../LICENSE) · [第三者資材](../NOTICE)

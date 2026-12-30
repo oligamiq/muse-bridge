@@ -40,7 +40,18 @@ const one=`tok:${tok.nodes[0].name}`
 assert.match(generate({regions:one}),new RegExp(`readonly muse_regions=${one}`))
 assert.equal(recommend(fallback,{Self:{Relay:'nyc'},Peer:{p:{HostName:'muse-demo',Relay:'sea'}}},cfg.host),'nyc,sea')
 const endpoints=destinations(fallback,one)
-assert.equal(endpoints.filter(x=>x[2]===443).length,3)
+assert.equal(endpoints.filter(x=>x[2]===443).length,5)
+const planned=destinations(fallback,one,{mcp:true,funnelHost:'muse-demo.demo.ts.net',exit:true,rust:true})
+const pairs=planned.map(([,host,port])=>`${host}:${port}`)
+assert.equal(new Set(pairs).size,pairs.length)
+for(const host of ['controlplane.tailscale.com','login.tailscale.com',tok.nodes[0].host]){
+  for(const port of [80,443]) assert(pairs.includes(`${host}:${port}`))
+}
+assert(pairs.includes(`${tok.nodes[0].host}:3478`))
+for(const host of ['github.com','release-assets.githubusercontent.com','registry.npmjs.org',
+  'muse-demo.demo.ts.net','index.crates.io','static.rust-lang.org','ziglang.org']) assert(pairs.includes(`${host}:443`))
+assert(!endpoints.some(([role,h])=>role==='exit'||role==='funnel'||h==='registry.npmjs.org'))
+assert.throws(()=>generate({tailnet:'example.com'}))
 let calls=0
 const statuses=await check(endpoints,['ok','denied','pending'],async()=>{calls++;return 'ok'})
 assert.equal(calls,endpoints.length-2)

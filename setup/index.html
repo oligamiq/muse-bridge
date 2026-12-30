@@ -8,7 +8,7 @@ section{background:white;border:1px solid #d3dfe7;border-radius:12px;margin:16px
 h1,h2{margin:0 0 12px}h2{font-size:1.14rem}label{display:block;margin:8px 0}
 input:not([type=checkbox]),select,textarea{display:block;width:100%;box-sizing:border-box;padding:9px;border:1px solid #8aa4bd;border-radius:6px;font:inherit}
 button{font:inherit;background:#135b91;color:white;border:none;padding:9px 16px;border-radius:6px;cursor:pointer}
-button:disabled{opacity:.5}pre,output{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#135b91}#message{position:sticky;bottom:0;background:#fff1cf;padding:10px;display:block}
+button:disabled{opacity:.5}pre,output{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#135b91}#message{background:#fff1cf;padding:10px;display:block}
 </style>
 <h1>Muse Bridge のセットアップ</h1>
 設定と生成SHはこのPCのホーム内の .muse-installer に保存します。秘密を含むため共有しないでください。
@@ -68,5 +68,10 @@ button:disabled{opacity:.5}pre,output{white-space:pre-wrap;overflow-wrap:anywher
 <textarea id="prompt" rows="6" readonly></textarea><button id="copy">登録プロンプトをコピー</button>
 <p>有効化を確認したら、<strong>Museアプリ</strong>から生成したSHをworkspace直下にアップロードします。更新時もアプリで同名ファイルを置き換えます。アップロード前の <code>helper_not_found</code> は配置待ちです。</p>
 <p>アップロード後は<strong>Muse Web版</strong>に戻り、下の一覧と照合して必要な接続を許可してください。Museの設定変更と接続許可はWeb版でのみ行えます。</p>
-<details><summary>通信許可の候補一覧</summary><pre id="list"></pre></details></section>
+<details><summary>通信許可の候補一覧</summary>
+<p>ホストとポートの組ごとに確認します。stun は UDP、download は Muse のプロキシ経由、exit は exit node 選択後です。実際の中継先などによって追加の要求が出ることがあります。</p><pre id="list"></pre></details></section>
+<section>
+<details><summary>接続が止まったときに再起動する</summary>
+<p>作業を保存し、下のファイルをダウンロードして、Museアプリから workspace 直下にアップロードします。次の定期実行で Muse Bridge がファイルを削除し、接続サービスを再起動します。SSH と MCP は一時切断されます。</p>
+<a download="muse-restart.txt" href="data:text/plain;charset=utf-8,restart%0A">muse-restart.txt をダウンロード</a></details></section>
 <script type="module" src="/ui.js"></script></html>

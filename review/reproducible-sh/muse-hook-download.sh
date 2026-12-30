@@ -19,6 +19,11 @@ muse_fetch_poll() (
     [[ -z ${cfg[$key]-} ]] || export "$key=${cfg[$key]}"
   done
   export NODE_USE_ENV_PROXY=1
+  if [[ ${1-} == permissions ]]; then
+    shift
+    /usr/bin/timeout -k 0.1s 1.4s /usr/bin/node "${flags[@]}" "$@"
+    return
+  fi
   /usr/bin/timeout -k 0.1s 5.5s /usr/bin/node "${flags[@]}" --input-type=module - "$dir" "${1-app}" <<< "$muse_poll_js"
 )
 

@@ -20,7 +20,8 @@ if [[ $1 == transport ]]; then
   # as the download boundary. Never count a generic exit 2 as success.
   grep -qx 'status=download_failed' "$status" || fail stage
   grep -q missing_proxy "$status" || fail proxy
-  cmp -s /case/plan "$ws/muse-network.txt" && [[ -f /tmp/permission-job ]] || fail permissions
+  diff -u /case/plan "$ws/muse-network.txt" >&2 || fail plan
+  [[ -f /tmp/permission-job ]] || fail permissions
   if [[ $route == ssh ]]; then
     [[ -d $ws/.muse-tailscale/state ]] || fail ssh
   else
@@ -35,6 +36,7 @@ if [[ $1 == transport ]]; then
 fi
 # Run the decoded functions with real unit rendering, file validation, intent
 # tracking, registration markers and status writer. Fake the external services.
+suite=$1
 profile() (
   read -r ssh route exitMode rust regions auth <"$1"
   source "$2"
@@ -89,8 +91,8 @@ profile() (
   muse_ts_probe_start(){
     printf '%s %s http=401 curl=0 dns=0.001 tcp=0.3 tls=5.7 first=6.0 total=6.1\n' "$1" "$2" > "$3"
   }
-  local rc start elapsed max=0 result
-  for tick in {1..12}; do
+  local rc start elapsed max=0 result requested=no
+  for tick in {1..18}; do
     start=$(date +%s%3N)
     rc=0
     (muse_main) >/tmp/output 2>/tmp/error || rc=$?
@@ -103,7 +105,13 @@ profile() (
     fi
     [[ $rc == 0 && $(</tmp/output) == muse_helper_v1_ok ]] || fail "rc=$rc $(head -c 180 /tmp/error)"
     result=$(<"$status")
-    [[ $result == *"egress=$exitMode rust=$rust"* ]] && break
+    [[ $result == *"egress=$exitMode rust=$rust"* ]] || continue
+    if [[ $suite == restart && $requested == no ]]; then
+      printf 'restart\r\n' >"$ws/muse-restart.txt"
+      requested=yes
+      continue
+    fi
+    break
   done
   [[ $rc == 0 && $result == *status=ready* && $result == *success_marker=yes* && $result == *path_sync=ok* &&
      $result == *"ssh=$ssh "* && $result == *"egress=$exitMode rust=$rust"* ]] || fail "not ready $(head -c 180 /tmp/error)"
@@ -140,6 +148,14 @@ profile() (
     else [[ ! -f /tmp/muse-$role-$run.service ]] || fail "unexpected $role"; fi
   done
   if [[ $rust == installed ]]; then [[ -f /tmp/rust-job ]] || fail rust; fi
+  if [[ $suite == restart ]]; then
+    local target=$app
+    [[ $route != ssh ]] || target=$daemon
+    [[ ! -e $ws/muse-restart.txt && $(</tmp/restarted) == "$target" ]] || fail restart
+    [[ ! -f /tmp/premature ]] || fail premature
+    if [[ $exitMode == ok ]]; then [[ -f /tmp/exit-job ]] || fail exit-job
+    else [[ ! -f /tmp/exit-job ]] || fail unexpected-exit; fi
+  fi
   if grep -Eq 'tskey-|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$units"/* "$status"; then fail leaked; fi
   echo "$max" >>/tmp/max
 )

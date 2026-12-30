@@ -781,6 +781,13 @@ muse_dynamic_native_tick() (
   elif ! muse_standard_exact_loaded "$app" "$dir/$app"; then step="unit not cleanly loaded: $app"
   fi
   if [[ -n $step ]]; then hold dynamic_setup_unavailable "$step"; return; fi
+  # BindsTo stops the daemon and its route with the app. The normal ticks
+  # restore them after the new app passes the listener and auth checks.
+  if [[ ${muse_tailscale_mode-no} == yes && -f $HOME/workspace/muse-restart.txt ]] &&
+     muse_dynamic_checked_file "$worker" 644 "$work_text" &&
+     muse_standard_exact_loaded "$prep" "$dir/$prep" &&
+     muse_standard_exact_loaded "$npm" "$dir/$npm" &&
+     muse_requested_restart "$app"; then return 2; fi
   if ! ps=$(muse_standard_process_stamp "$app"); then
     if prep_view=$(muse_standard_native_show "$prep") && [[ $prep_view == *ActiveState=failed* ]]; then
       # Capture the failed invocation before starting its replacement clears it.

@@ -302,6 +302,35 @@ muse_ts_upgrade_unit() (
     mv -T "$tmp" "$dir/$unit" && muse_standard_native_reload
 )
 
+# Called under the tick lock after the unit and intent checks. Only a fixed
+# command is accepted. Consume it before submission so failures cannot loop.
+muse_requested_restart() {
+  local unit=$1 file=$HOME/workspace/muse-restart.txt
+  [[ -f $file && ! -L $file ]] || return 1
+  [[ $(muse_provider_current_intent "$run") == running ]] || return 1
+  timeout -k 0.1 0.8 /usr/bin/node --input-type=module - "$file" <<'REQUEST' || return 1
+import fs from 'node:fs'
+const path = process.argv[2]
+const {O_RDONLY, O_NOFOLLOW, O_NONBLOCK} = fs.constants
+const fd = fs.openSync(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+const s = fs.fstatSync(fd)
+if (!s.isFile() || s.uid !== 0 || s.nlink !== 1 || (s.mode & 0o002) ||
+    ((s.mode & 0o020) && s.gid !== 0) || s.size > 12) process.exit(1)
+const buf = Buffer.alloc(13)
+const text = buf.subarray(0,fs.readSync(fd,buf)).toString()
+if (!/^\uFEFF?restart(?:\r?\n)?$/.test(text)) process.exit(1)
+const current = fs.lstatSync(path)
+if (current.dev !== s.dev || current.ino !== s.ino || current.ctimeMs !== s.ctimeMs) process.exit(1)
+fs.unlinkSync(path)
+REQUEST
+  if timeout -k 0.1 0.7 systemctl --system --no-block --no-ask-password restart "$unit"; then
+    muse_auto_note waiting_for_readiness 'focus=restart restart_requested'
+  else
+    muse_auto_note waiting_for_readiness 'focus=restart restart_submission_failed'
+  fi
+  return 0
+}
+
 muse_ts_service() {
   local unit=$1 role=$2 body view
   body=$(muse_ts_unit "$role") || return 1
@@ -312,6 +341,7 @@ muse_ts_service() {
     muse_ts_upgrade_unit "$unit" "$role" "$body" || return $?
   fi
   muse_dynamic_checked_file "$dir/$unit" 644 "$body" && muse_standard_exact_loaded "$unit" "$dir/$unit" || return 1
+  if [[ $role == daemon && ${muse_mcp-yes} == no ]] && muse_requested_restart "$unit"; then exit 2; fi
   if muse_standard_process_stamp "$unit" >/dev/null; then return 0; fi
   view=$(muse_standard_native_show "$unit") || return 1
   if [[ $view == *ActiveState=inactive* || $view == *ActiveState=failed* ]]; then
@@ -578,38 +608,61 @@ muse_egress_probe() {
   [[ $(muse_standard_process_stamp "$daemon") == "$stamp" ]] || { muse_probe_egress=' egress=probe_pending'; return 1; }
 }
 
-# Publish the complete list before requesting connections. Keep results in
-# /run for this boot. A transient service can outlive the 10s shell budget.
-muse_permissions() (
-  umask 077
-  local key js report cache out attempt=0 states= unit tmp
-  key=$(printf '%s' "$muse_regions:$muse_region_map:${muse_retry-}" | sha256sum) || return 1
-  key=${key:0:24}
-  js=$pub/permissions-$key.js
-  unit=muse-permissions-$key.service
-  report=$HOME/workspace/muse-network.txt
-  cache=$pub/network-$key
-  out=$cache.next
-  muse_dynamic_publish "$js" "$muse_permission_js"$'\n' || return 1
-  if [[ -e $out ]]; then
-    if grep -qx END "$out"; then mv -T "$out" "$cache" || return 1; fi
-  fi
-  if [[ ! -e $cache ]]; then
-    node "$js" "$muse_region_map" "$muse_regions" '' plan >"$cache" || { rm -f "$cache"; return 1; }
-  fi
-  if [[ -f $report && ! -L $report && $report -nt $cache ]] &&
-      cmp -s "$report" <(sed '/^END$/d' "$cache") && ! grep -q '^pending ' "$cache"; then return 0; fi
-  tmp=$(mktemp "$report.XXXXXXXX") || return 1
-  trap 'rm -f "$tmp"' EXIT
-  sed '/^END$/d' "$cache" > "$tmp" && mv -T "$tmp" "$report" || return 1
+muse_permission_batch() {
+  local mode=$1 cache=$base.$1 out=$base.$1.next attempt=0 states
   grep -q '^pending ' "$cache" || return 0
   if [[ -f $cache.count ]]; then read -r attempt < "$cache.count"; fi
   [[ $attempt =~ ^[0-9]$ && $attempt -lt 3 ]] || return 0
-  states=$(awk '!/^END$/ {printf "%s,", $1}' "$cache")
+  states=$(sed '/^END$/d;s/ .*//' "$cache" | tr '\n' ',') || return 1
+  local -a args=("$js" "$muse_region_map" "$muse_regions" "$features" "$mode" "$states")
+  if [[ $mode == download ]]; then
+    echo "$((attempt+1))" > "$cache.count" || return 1
+    muse_fetch_poll permissions "${args[@]}" > "$out"
+    return
+  fi
+  local unit=muse-permissions-$mode-$key.service
   timeout -k 0.1 0.7 systemd-run --quiet --collect --no-block --unit="$unit" \
     -p DynamicUser=yes -p RuntimeMaxSec=25s -p StandardError=null -p "StandardOutput=truncate:$out" \
-    /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/node "$js" "$muse_region_map" "$muse_regions" "$states" \
+    /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/node "${args[@]}" \
     >/dev/null 2>&1 && echo "$((attempt+1))" > "$cache.count"
+}
+
+# Publish all hosts before the first connection. Never send exit-only traffic
+# over the VM's default route, or pass the session proxy to a service.
+muse_permissions() (
+  umask 077
+  local key js base mode tmp report=$HOME/workspace/muse-network.txt exit_mode=no
+  [[ -z $muse_egress_exit_ip ]] || exit_mode=yes
+  local features="$muse_mcp:${muse_funnel_host-}:$exit_mode:$muse_rust"
+  key=$(printf '%s' "$muse_regions:$muse_region_map:${muse_retry-}:$features:$muse_egress_exit_ip:$muse_permission_js" | sha256sum) || return 1
+  key=${key:0:24}
+  js=$pub/permissions-$key.js
+  base=$pub/network-$key
+  if [[ ${1-} == exit ]]; then
+    [[ -f $base.plan ]] && muse_permission_batch exit
+    return
+  fi
+  muse_dynamic_publish "$js" "$muse_permission_js"$'\n' || return 1
+  if [[ ! -e $base.plan ]]; then
+    node "$js" "$muse_region_map" "$muse_regions" "$features" plan >"$base.tmp" || return 1
+    sed -E '/^END$|^pending (download|exit) /d' "$base.tmp" >"$base.direct" &&
+      sed -n '/^pending download /p' "$base.tmp" >"$base.download" &&
+      sed -n '/^pending exit /p' "$base.tmp" >"$base.exit" &&
+      mv -T "$base.tmp" "$base.plan" || return 1
+  fi
+  for mode in direct download exit; do
+    if [[ -f $base.$mode.next ]] && grep -qx END "$base.$mode.next"; then
+      mv -T "$base.$mode.next" "$base.$mode" || return 1
+    fi
+  done
+  tmp=$(mktemp "$report.XXXXXXXX") || return 1
+  trap 'rm -f "$tmp"' EXIT
+  sed '/^END$/d' "$base.direct" "$base.download" "$base.exit" > "$tmp" || return 1
+  if [[ ! -f $report || -L $report ]] || ! cmp -s "$report" "$tmp"; then
+    mv -T "$tmp" "$report" || return 1
+  fi
+  muse_permission_batch direct || :
+  muse_permission_batch download
 )
 
 # Called under the dynamic tick lock, with app and connector snapshots.
@@ -678,7 +731,7 @@ muse_ts_tick() (
     disabled)
       muse_ts_cli 1 set --exit-node= >/dev/null || wait_ts exit_clear_failed
       muse_probe_egress=' egress=disabled' ;;
-    selected) muse_egress_probe || : ;;
+    selected) muse_permissions exit >/dev/null 2>&1 || :; muse_egress_probe || : ;;
     select)
       muse_probe_egress=' egress=selecting'
       muse_ts_cli 1 set --exit-node="$muse_egress_exit_ip" >/dev/null || muse_probe_egress=' egress=selection_failed' ;;

@@ -63,7 +63,7 @@ async function transitions(){
           blocked++
         }else{
           assert.equal(result.error,undefined)
-          const expected=build({...to,reauth:false,regions:recommend(fallback,{},to.host)},fallback,'',key)
+          const expected=build({...to,...common,regions:recommend(fallback,{},to.host)},fallback,'',key)
           assert(fs.readFileSync(result.output,'utf8')===expected.sh,`${from.id}->${to.id}`)
           accepted++
           assert((await generate(from)).output)
@@ -82,7 +82,7 @@ const cache=new Map()
 function artifact(p,region,auth) {
   const id=`${p.id}-${region}-${auth}`
   if(cache.has(id)) return cache.get(id)
-  const {sh,endpoints}=build({...p,regions:regions[region],reauth:auth==='renew'},fallback,
+  const {sh,endpoints}=build({...p,tailnet:'demo.ts.net',regions:regions[region],reauth:auth==='renew'},fallback,
     auth==='saved'?'':`tskey-auth-${auth}`,key)
   const packed=sh.split('\n').filter(l=>l.startsWith('#|')).map(l=>l.slice(2)).join('')
   const body=gunzipSync(Buffer.from(packed,'base64')).toString()
@@ -103,6 +103,7 @@ for(const p of profiles){
   }
   if(suite==='change') for(const q of profiles) if(p.mcp===q.mcp)
     cases.push({id:`${p.id}->${q.id}`,p,region:'auto',auth:'saved',q})
+  if(suite==='restart') cases.push({id:p.id,p,region:'auto',auth:'first'})
 }
 if(suite==='api'){
   try{await transitions()}finally{fs.rmSync(tmp,{recursive:true,force:true})}

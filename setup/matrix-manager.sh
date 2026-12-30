@@ -3,7 +3,8 @@
 unit=${!#}
 if [[ $0 == *systemd-run ]]; then
   case " $* " in
-    *' --unit=muse-permissions-'*) touch /tmp/permission-job ;;
+    *' --unit=muse-permissions-direct-'*) touch /tmp/permission-job ;;
+    *' --unit=muse-permissions-exit-'*) [[ -f /tmp/selected ]] || touch /tmp/premature; touch /tmp/exit-job ;;
     *' --unit=muse-rust-'*)
       touch /tmp/rust-job
       tools=/home/hatch/workspace/mcp/tools/1.88.0/bin
@@ -31,6 +32,12 @@ case " $* " in
   *' daemon-reload '*) : ;;
   *' stop '*) rm -f "/tmp/$unit" ;;
   *' start '*|*' restart '*)
+    if [[ $* == *' restart '* ]]; then
+      echo "$unit" >>/tmp/restarted
+      # Simulate systemd's BindsTo stop propagation to daemon and route.
+      if [[ $unit == muse-m-pc-app-* ]]; then rm -f /tmp/muse-ts-*.service; fi
+      rm -f /tmp/muse-{serve,funnel}-*.service
+    fi
     touch "/tmp/$unit"
     if [[ $unit == muse-ts-* || $unit == muse-m-pc-app-* ]]; then
       if [[ -f /home/hatch/workspace/mcp/tools/no-exit ]]; then echo disabled; else echo ok; fi >"/tmp/$unit.proxy"

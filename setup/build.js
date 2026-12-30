@@ -12,7 +12,8 @@ export async function officialRegions() {
   const map = Object.values((await res.json()).Regions).map(r => ({
     code: r.RegionCode, name: r.RegionName,
     nodes: r.Nodes.filter(n => !n.STUNOnly && isIPv4(n.IPv4)).map(n => ({
-      name: n.Name, host: n.HostName, ip: n.IPv4, http: n.CanPort80 === true
+      name: n.Name, host: n.HostName, ip: n.IPv4, http: n.CanPort80 === true,
+      stun: !n.STUNPort || n.STUNPort===3478
     }))
   })).filter(r => r.nodes.length)
   destinations(map, 'all')
@@ -41,10 +42,11 @@ export function build(cfg, map, device, key) {
   const valid = new Set(map.flatMap(r => [r.code, ...r.nodes.map(n => `${r.code}:${n.name}`)]))
   if (typeof regions !== 'string' || !/^[a-z0-9,:]{1,1024}$/.test(regions) ||
     regions !== 'all' && !regions.split(',').every(v => valid.has(v))) throw Error('地域またはノードが一覧にありません')
-  const endpoints = destinations(map, regions)
+  const funnelHost = funnel && cfg.tailnet ? `${host}.${cfg.tailnet}` : ''
+  const endpoints = destinations(map, regions, {mcp, funnelHost, exit:!!exitIP, rust})
   const template = fs.readFileSync(new URL('template.txt', import.meta.url),'utf8').replaceAll('\r\n','\n')
   let body = gunzipSync(Buffer.from(template.split('\n').filter(x => x.startsWith('#|')).map(x => x.slice(2)).join(''),'base64')).toString()
-  const vars = { host, regions, ssh, mcp, funnel, rust, reauth, retry:cfg.retry || '0', region_map: b64(JSON.stringify(map)),
+  const vars = { host, regions, ssh, mcp, funnel, funnel_host:funnelHost, rust, reauth, retry:cfg.retry || '0', region_map: b64(JSON.stringify(map)),
     device_key: device ? b64(device + '\n') : '', prepared_upstream: b64(key + '\n'),
     egress_exit_ip: exitIP, egress_exit_name: exitName }
   for (const [name, value] of Object.entries(vars)) {

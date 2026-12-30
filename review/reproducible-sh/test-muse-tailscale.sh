@@ -160,6 +160,75 @@ if muse_workspace_guard; then exit 1; fi
 chmod 0755 /home
 echo workspace_path_reset=pass
 run=$muse_auto_generation
+(
+  pub=/run
+  req=$ws/muse-restart.txt
+  muse_provider_current_intent(){ echo running; }
+  muse_auto_note(){ echo "$2" > /tmp/note; }
+  systemctl(){ echo "$*" >>/tmp/restarts; }
+  timeout(){
+    if [[ $4 == systemctl ]]; then shift 4; systemctl "$@"; else command timeout "$@"; fi
+  }
+  printf 'restart\n' >/tmp/original
+  ln -s /tmp/original "$req"
+  if muse_requested_restart fixture; then exit 1; fi
+  rm "$req"
+  cp /tmp/original "$ws/original"
+  ln "$ws/original" "$req"
+  if muse_requested_restart fixture; then exit 1; fi
+  rm "$req"
+  printf 'restart; touch /tmp/injected\n' >"$req"
+  if muse_requested_restart fixture; then exit 1; fi
+  printf 'restart' >"$req"
+  chmod 666 "$req"
+  if muse_requested_restart fixture; then exit 1; fi
+  [[ ! -e /tmp/restarts && ! -e /tmp/injected ]]
+  chmod 600 "$req"
+  for text in restart $'restart\n' $'\xef\xbb\xbfrestart\r\n'; do
+    printf %s "$text" >"$req"
+    muse_requested_restart fixture
+    [[ ! -e $req && $(</tmp/note) == 'focus=restart restart_requested' ]]
+    if muse_requested_restart fixture; then exit 1; fi
+  done
+  [[ $(wc -l </tmp/restarts) == 3 ]]
+  echo restart_file_guard=pass
+)
+(
+  pub=/run
+  cat >/tmp/head.js <<'JS'
+globalThis.fetch = async (url, options) => {
+  if (!/^https:\/\/(github.com|registry.npmjs.org|release-assets.githubusercontent.com)\/$/.test(url) ||
+      options.method !== 'HEAD' || options.redirect !== 'manual' || options.headers) throw Error()
+  return new Response(null,{status:404})
+}
+JS
+  muse_fetch_poll(){
+    [[ $1 == permissions ]] || return 1
+    shift
+    HTTPS_PROXY=http://127.0.0.1:9 node --import /tmp/head.js "$@"
+  }
+  systemd_mock(){
+    local arg out
+    for arg in "$@"; do
+      case "$arg" in StandardOutput=truncate:*) out=${arg#*=truncate:} ;; esac
+    done
+    [[ $out == /run/network-*.direct.next ]]
+    echo "$out" >>/tmp/attempts
+    sed '1s/^pending /ok /;2s/^pending /denied /' "${out%.next}" | sed '/^END$/d' >"$out"
+    echo END >>"$out"
+  }
+  timeout(){
+    [[ $4 == systemd-run ]] || return 1
+    systemd_mock "$@"
+  }
+  for i in {1..5}; do muse_permissions; done
+  [[ $(wc -l </tmp/attempts) == 3 ]]
+  [[ $(grep -c '^ok download ' "$ws/muse-network.txt") == 3 ]]
+  grep -q '^ok control controlplane.tailscale.com:443 ' "$ws/muse-network.txt"
+  grep -q '^pending portal controlplane.tailscale.com:80 ' "$ws/muse-network.txt"
+  grep -q '^pending exit index.crates.io:443 ' "$ws/muse-network.txt"
+  echo permission_batches=pass
+)
 base=$HOME/workspace/.muse-tailscale
 bin=$base/bin-muse-2
 socket=/tmp/local.sock
