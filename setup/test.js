@@ -45,8 +45,10 @@ const planned=destinations(fallback,one,{mcp:true,funnelHost:'muse-demo.demo.ts.
 const pairs=planned.map(([,host,port])=>`${host}:${port}`)
 assert.equal(new Set(pairs).size,pairs.length)
 for(const host of ['controlplane.tailscale.com','login.tailscale.com',tok.nodes[0].host]){
-  for(const port of [80,443]) assert(pairs.includes(`${host}:${port}`))
+  assert(pairs.includes(`${host}:443`))
 }
+assert(!destinations(fallback,'all').some(([, ,port])=>port===80))
+assert.throws(()=>destinations(fallback,'missing'))
 assert(pairs.includes(`${tok.nodes[0].host}:3478`))
 for(const host of ['github.com','release-assets.githubusercontent.com','registry.npmjs.org',
   'muse-demo.demo.ts.net','index.crates.io','static.rust-lang.org','ziglang.org']) assert(pairs.includes(`${host}:443`))

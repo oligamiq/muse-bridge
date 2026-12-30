@@ -12,7 +12,7 @@ export async function officialRegions() {
   const map = Object.values((await res.json()).Regions).map(r => ({
     code: r.RegionCode, name: r.RegionName,
     nodes: r.Nodes.filter(n => !n.STUNOnly && isIPv4(n.IPv4)).map(n => ({
-      name: n.Name, host: n.HostName, ip: n.IPv4, http: n.CanPort80 === true,
+      name: n.Name, host: n.HostName, ip: n.IPv4,
       stun: !n.STUNPort || n.STUNPort===3478
     }))
   })).filter(r => r.nodes.length)

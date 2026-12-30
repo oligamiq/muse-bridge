@@ -11,21 +11,18 @@ export function destinations(regions, selection, {mcp=false, funnelHost='', exit
   const selected = new Set(selection.split(','))
   const endpoints = [
     ['control', 'controlplane.tailscale.com', 443],
-    ['login', 'login.tailscale.com', 443],
-    ['portal', 'controlplane.tailscale.com', 80],
-    ['portal', 'login.tailscale.com', 80]
+    ['login', 'login.tailscale.com', 443]
   ]
   for (const { code, nodes } of regions) {
-    for (const { host, name, ip, http, stun } of nodes) {
+    for (const { host, name, ip, stun } of nodes) {
       if (!selected.has('all') && !selected.has(code) && !selected.has(`${code}:${name}`)) continue
       if (!/^derp[0-9]+[a-z]*\.tailscale\.com$/.test(host) || host !== `derp${name}.tailscale.com` ||
           !/^[a-z0-9]+$/.test(code) || !net.isIPv4(ip)) throw Error('invalid DERP map')
       endpoints.push([code, host, 443, ip])
-      if (http) endpoints.push([code, host, 80, ip])
       if (stun !== false) endpoints.push(['stun', host, 3478, ip])
     }
   }
-  if (endpoints.length === 4) throw Error('no selected DERP')
+  if (endpoints.length === 2) throw Error('no selected DERP')
   if (funnelHost) {
     if (!/^[a-z0-9-]+[.][a-z0-9-]+[.]ts[.]net$/.test(funnelHost)) throw Error('invalid Funnel host')
     endpoints.push(['funnel', funnelHost, 443])
@@ -74,17 +71,16 @@ async function connect([role, servername, port, ip]) {
       `https://${servername}/`], error=>resolve(error?'pending':'ok')))
   }
   return new Promise(resolve => {
-    const options = { host: port===443 ? servername : ip || servername, port, family: 4 }
-    const socket = port === 443
-      ? tls.connect({ ...options, servername, minVersion: 'TLSv1.2', rejectUnauthorized: true })
-      : net.connect(options)
+    if (port !== 443) throw Error('unexpected direct TCP port')
+    const socket = tls.connect({host:servername, port, family:4, servername,
+      minVersion:'TLSv1.2', rejectUnauthorized:true})
     const finish = result => {
       clearTimeout(timer)
       socket.destroy()
       resolve(result)
     }
     const timer = setTimeout(() => finish('pending'), 12000)
-    socket.once(port === 443 ? 'secureConnect' : 'connect', () => finish('ok'))
+    socket.once('secureConnect', () => finish('ok'))
     socket.once('error', err => finish(['EACCES', 'EPERM'].includes(err.code) ? 'denied' : 'pending'))
   })
 }

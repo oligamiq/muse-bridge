@@ -21,6 +21,7 @@ if [[ $1 == transport ]]; then
   grep -qx 'status=download_failed' "$status" || fail stage
   grep -q missing_proxy "$status" || fail proxy
   diff -u /case/plan "$ws/muse-network.txt" >&2 || fail plan
+  if grep -q ':80 ' "$ws/muse-network.txt"; then fail portal; fi
   [[ -f /tmp/permission-job ]] || fail permissions
   if [[ $route == ssh ]]; then
     [[ -d $ws/.muse-tailscale/state ]] || fail ssh
@@ -46,7 +47,7 @@ profile() (
   units=/run/systemd/system
   local app=muse-m-pc-app-$run.service daemon=muse-ts-$run.service
   local dnsName=muse-demo.demo.ts.net
-  mkdir -p -m 700 "$store" "$store/bin-muse-2" "/run/muse-ts-$run"
+  mkdir -p -m 700 "$store" "$store/bin-muse-3" "/run/muse-ts-$run"
   if [[ $auth != first ]]; then
     mkdir -p "$store/enrollment"
     printf %s "$dnsName" >"$store/identity"
@@ -128,6 +129,7 @@ profile() (
     fi
   fi
   grep -Fxq "Environment=TS_MUSE_DERP_REGIONS=$regions" "$units/$daemon" || fail regions
+  grep -Fxq 'Environment=TS_FORCE_NOISE_443=true' "$units/$daemon" || fail control
   [[ -e /tmp/$daemon && $(<"/tmp/$daemon.proxy") == "$exitMode" ]] || fail daemon-proxy
   if [[ $exitMode == ok ]]; then [[ -e /tmp/selected ]] || fail selection
   else [[ ! -e /tmp/selected ]] || fail clearing; fi

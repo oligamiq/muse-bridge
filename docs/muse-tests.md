@@ -31,6 +31,15 @@ node setup/matrix.js restart
 MATRIX_JOBS=1 node setup/matrix.js change 1 '^ssh-none->ssh-exit$'
 ```
 
+## Captive Portal 検出を除外した版（2026-12-30、Linux）
+
+公開用テンプレート `52ef64c989f746a46d934cef20938d7754fa33a6fc2c01568768a1c25f16a86a`（SHA-256）。
+
+- `transport`：720/720、最長 3.605 秒。どの通信先一覧にも80番がないことを確認。
+- `restart`：初回は `serve-none` が `path_sync=unavailable` で 14/15。全件再実行で 15/15、最長 1.944 秒。最初の同期失敗の原因は未確定。
+- `api`：生成153件、仕様どおりの拒否72件。`change` は代表4件を再試験して合格。
+- [リリースの配布ファイル](https://github.com/oligamiq/tailscale-muse/releases/tag/muse-v1.104.5-3) で閉域試験と旧版の unit 移行試験を実施。実際の TCP 接続試行の比較は[通信環境の観測記録](muse-network-notes.md)を参照。
+
 ## 通信確認と再起動（2026-12-30、Linux）
 
 公開用テンプレート `76daa10fe5746616975b440ac13238dc2c597445ff1c3c3bb2df3f697d5a2534`（SHA-256）。
