@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline. Argument: tailscale-muse-linux-amd64.tgz from muse-v1.104.5-4
+# Offline. Argument: tailscale-muse-linux-amd64.tgz from muse-v1.104.5-5
 set -euo pipefail
 umask 077
 here=$(cd -P "$(dirname "$0")" && pwd)
@@ -27,7 +27,7 @@ source "$here/muse-tailscale.sh"
 bin=$t/bin
 muse_ts_install "$1" "$bin"
 [[ $("$bin/tailscaled" --version) == *-muse* ]]
-grep -q 'tailscale-muse/releases/download/muse-v1.104.5-4/' "$t/functions"
+grep -q 'tailscale-muse/releases/download/muse-v1.104.5-5/' "$t/functions"
 grep -q "$(sha256sum "$1" | cut -d' ' -f1)" "$here/muse-hook-download.js"
 run=4d790870e486c076c563ade6b8014d2e
 app=muse-m-pc-app-$run.service
@@ -49,8 +49,9 @@ daemon_prev=$(muse_ts_unit daemon previous)
 [[ $daemon_prev != "$(<"$t/$daemon")" ]] || exit 1
 if grep -q 'BindReadOnlyPaths' <<<"$daemon_prev"; then exit 1; fi
 launcher_text=$(muse_ts_launcher)
-grep -Fq './bin-muse-4/tailscaled' <<<"$launcher_text"
-grep -Fq '/ts-launch-muse-4.sh' "$t/$daemon"
+grep -Fq './bin-muse-5/tailscaled' <<<"$launcher_text"
+grep -Fq 'TS_MUSE_CONTROL_FILE' <<<"$launcher_text"
+grep -Fq '/ts-launch-muse-5.sh' "$t/$daemon"
 grep -Fxq 'RestrictAddressFamilies=~AF_INET6' "$t/$daemon"
 grep -Fxq "Environment=TS_MUSE_DERP_MAP=$muse_region_map" "$t/$daemon"
 grep -Fxq 'Environment=TS_FORCE_NOISE_443=true' "$t/$daemon"
@@ -218,7 +219,7 @@ JS
     done
     [[ $out == /run/network-*.direct.next ]]
     echo "$out" >>/tmp/attempts
-    sed '1s/^pending /ok /;2s/^pending /denied /' "${out%.next}" | sed '/^END$/d' >"$out"
+    sed '1s/^pending /ok /;1s/DNS$/192.0.2.1/;2s/^pending /denied /;2s/DNS$/192.0.2.2/' "${out%.next}" | sed '/^END$/d' >"$out"
     echo END >>"$out"
   }
   timeout(){
@@ -229,13 +230,15 @@ JS
   [[ $(wc -l </tmp/attempts) == 3 ]]
   [[ $(grep -c '^ok download ' "$ws/muse-network.txt") == 3 ]]
   grep -q '^ok control controlplane.tailscale.com:443 ' "$ws/muse-network.txt"
+  [[ $(<"$pub/control-v5") == 'ok control controlplane.tailscale.com:443 192.0.2.1' ]]
+  [[ $(stat -c %a "$pub/control-v5") == 600 ]]
   if grep -q ':80 ' "$ws/muse-network.txt"; then exit 1; fi
   grep -q '^pending tok .*:443 ' "$ws/muse-network.txt"
   grep -q '^pending exit index.crates.io:443 ' "$ws/muse-network.txt"
   echo permission_batches=pass
 )
 base=$HOME/workspace/.muse-tailscale
-bin=$base/bin-muse-4
+bin=$base/bin-muse-5
 socket=/tmp/local.sock
 mkdir -m 700 "$base" "$base/state" "$base/bin"
 touch "$base/bin/official"
@@ -275,8 +278,11 @@ if (cd "$base" && bash /tmp/launcher daemon "$socket" 1:2); then exit 1; fi
   )
   for role in daemon funnel serve; do
     unit=muse-$role-$run.service
-    for form in legacy previous official muse1 muse2 muse3 unmarked on off v2-on v2-off v2-unmarked v3-on v3-off map-change; do
+    for form in legacy previous official muse1 muse2 muse3 muse4 unmarked on off v2-on v2-off v2-unmarked v3-on v3-off v4-on v4-off map-change; do
       case "$form" in
+        v4-*)
+          [[ $role == daemon ]] || continue
+          muse_ts_unit daemon muse4 tok:7e "${form#v4-}" W10= > "$dir/$unit" ;;
         map-change)
           [[ $role == daemon ]] || continue
           muse_ts_unit daemon '' tok:7e on W10= > "$dir/$unit" ;;
@@ -308,12 +314,14 @@ if (cd "$base" && bash /tmp/launcher daemon "$socket" 1:2); then exit 1; fi
   printf 'old\n' > "$dir/ts-launch.sh"
   printf 'old\n' > "$dir/ts-launch-muse-2.sh"
   printf 'old\n' > "$dir/ts-launch-muse-3.sh"
-  muse_dynamic_publish "$dir/ts-launch-muse-4.sh" "$(muse_ts_launcher)"$'\n'
+  printf 'old\n' > "$dir/ts-launch-muse-4.sh"
+  muse_dynamic_publish "$dir/ts-launch-muse-5.sh" "$(muse_ts_launcher)"$'\n'
   [[ $(<"$dir/ts-launch.sh") == old && $(<"$dir/ts-launch-muse-2.sh") == old && -f $base/bin/official ]]
   [[ $(<"$dir/ts-launch-muse-3.sh") == old ]]
-  printf 'unexpected\n' >> "$dir/ts-launch-muse-4.sh"
-  if muse_dynamic_publish "$dir/ts-launch-muse-4.sh" "$(muse_ts_launcher)"$'\n'; then exit 1; fi
-  rm -f -- "$dir/ts-launch-muse-4.sh"
+  [[ $(<"$dir/ts-launch-muse-4.sh") == old ]]
+  printf 'unexpected\n' >> "$dir/ts-launch-muse-5.sh"
+  if muse_dynamic_publish "$dir/ts-launch-muse-5.sh" "$(muse_ts_launcher)"$'\n'; then exit 1; fi
+  rm -f -- "$dir/ts-launch-muse-5.sh"
   echo tailscale_unit_migration=pass
 )
 start() {

@@ -2,6 +2,7 @@
 // inside the hook with the same session proxy and CA as the actual transfer.
 import tls from 'node:tls'
 import net from 'node:net'
+import { Resolver } from 'node:dns/promises'
 import dgram from 'node:dgram'
 import { randomBytes } from 'node:crypto'
 import { execFile } from 'node:child_process'
@@ -91,13 +92,65 @@ export async function check(endpoints, previous, probe = connect) {
     ['ok', 'denied'].includes(previous[i]) ? previous[i] : probe(entry)))
 }
 
+// Resolve inside the VM's direct probe service, once per successful DNS
+// response. Keep the exact addresses on retry even if DNS has rotated.
+export async function controlBatch(entries, previous, saved, resolver = new Resolver({timeout:2000,tries:2})) {
+  const targets = entries.slice(0,2)
+  const rows = saved.trim().split('\n').filter(Boolean).map(line=>line.split(' '))
+  const states = new Map()
+  const groups = await Promise.all(targets.map(async ([role,host])=>{
+    const ips=[]
+    for (const [state,label,name,ip] of rows) {
+      if (label!==role || name!==`${host}:443` || !net.isIPv4(ip)) continue
+      states.set(`${role}:${ip}`,state)
+      ips.push(ip)
+    }
+    if (ips.length) return ips
+    if (rows.length && !rows.some(r=>r[1]===role)) return null
+    try {
+      const addresses=await resolver.resolve4(host)
+      return [...new Set(addresses.filter(ip=>{
+        if(!net.isIPv4(ip)) return false
+        const [a,b]=ip.split('.').map(Number)
+        return a>0 && a<224 && a!==127 && a!==10 && !(a===169 && b===254) &&
+          !(a===172 && b>=16 && b<=31) && !(a===192 && b===168) && !(a===100 && b>=64 && b<=127)
+      }))].slice(0,16)
+    } catch { return [] }
+  }))
+  const seen=new Set(rows.map(r=>r[3]).filter(net.isIPv4))
+  // Reserve a shared address for login when there is no login-only answer.
+  if(!seen.size && groups[0]?.length>1 && groups[1]?.length && groups[1].every(ip=>groups[0].includes(ip))) {
+    groups[0]=groups[0].filter(ip=>ip!==groups[1][0])
+  }
+  const expanded=[], prior=[]
+  for (const [i,group] of groups.entries()) {
+    if(!group) continue
+    const [role,host,port]=targets[i]
+    for(const ip of group) {
+      const state=states.get(`${role}:${ip}`)
+      if(seen.has(ip) && !state) continue
+      seen.add(ip)
+      expanded.push([role,host,port,ip])
+      prior.push(state)
+    }
+    if(!group.length) {
+      expanded.push(targets[i])
+      prior.push(undefined)
+    }
+  }
+  return [expanded.concat(entries.slice(2)),prior.concat(previous.slice(rows.length || 2))]
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [, , encoded, selection, features, mode, cache = ''] = process.argv
+  const [, , encoded, selection, features, mode, cache = '', saved = ''] = process.argv
   const [mcp, funnelHost, exit, rust] = features.split(':')
-  const entries = destinations(JSON.parse(Buffer.from(encoded, 'base64')), selection,
+  let entries = destinations(JSON.parse(Buffer.from(encoded, 'base64')), selection,
     {mcp:mcp==='yes', funnelHost, exit:exit==='yes', rust:rust==='yes'})
     .filter(([role])=>mode==='plan' || mode===(['download','exit'].includes(role)?role:'direct'))
-  const state = mode === 'plan' ? [] : await check(entries, cache.split(','))
+  let previous=cache.split(',')
+  if(mode==='direct') [entries,previous]=await controlBatch(entries,previous,saved)
+  const state = mode === 'plan' ? [] : await check(entries, previous,
+    entry=>['control','login'].includes(entry[0]) && !entry[3] ? 'pending' : connect(entry))
   for (const [i, [purpose, host, port, ip]] of entries.entries()) {
     console.log(`${state[i] || 'pending'} ${purpose} ${host}:${port} ${ip || 'DNS'}`)
   }

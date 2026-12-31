@@ -70,7 +70,7 @@ button:disabled{opacity:.5}pre,output{white-space:pre-wrap;overflow-wrap:anywher
 <p>有効化を確認したら、<strong>Museアプリ</strong>から生成したSHをworkspace直下にアップロードします。更新時もアプリで同名ファイルを置き換えます。アップロード前の <code>helper_not_found</code> は配置待ちです。</p>
 <p>アップロード後は<strong>Muse Web版</strong>に戻り、下の一覧と照合して必要な接続を許可してください。Museの設定変更と接続許可はWeb版でのみ行えます。</p>
 <details><summary>通信許可の候補一覧</summary>
-<p>ホストとポートの組ごとに確認します。stun は UDP、download は Muse のプロキシ経由、exit は exit node 選択後です。実際の中継先などによって追加の要求が出ることがあります。</p><pre id="list"></pre></details></section>
+<p>control と login は、Muse VMで名前解決した複数のIPv4に接続します。実際の一覧は workspace/muse-network.txt に表示されます。stun は UDP、download は Muse のプロキシ経由、exit は exit node 選択後です。障害時や実際の中継先によって追加の要求が出ることがあります。</p><pre id="list"></pre></details></section>
 <section>
 <details><summary>接続が止まったときに再起動する</summary>
 <p>作業を保存し、下のファイルをダウンロードして、Museアプリから workspace 直下にアップロードします。次の定期実行で Muse Bridge がファイルを削除し、接続サービスを再起動します。SSH と MCP は一時切断されます。</p>

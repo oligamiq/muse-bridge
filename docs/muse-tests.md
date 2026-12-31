@@ -31,6 +31,14 @@ node setup/matrix.js restart
 MATRIX_JOBS=1 node setup/matrix.js change 1 '^ssh-none->ssh-exit$'
 ```
 
+## 制御接続のIPv4を事前確認する版（2026-12-31、Linux）
+
+公開用テンプレート SHA-256 `23483f74f2d86d548739f332019b28ae1edbd13cfa404ef2eeaf627ddf070384`。
+
+- `transport` はSSH単独とFunnel＋SSH＋Rustの代表96/96、最長2.199秒。模擬 `restart` 15/15、`change` 代表4/4、生成APIは153件生成・72件拒否。
+- v4のunit 18通りが旧版の出力と一致。旧マップなしのunit移行と再試行試験の入力を修正し、公開版v5で閉域起動・移行試験と重複除外・未確認IPだけの再試行試験に合格。
+- Goの単体試験と、上流の `TestControlHTTP/no_proxy` にテスト用ダイヤラーを差し込む閉域試験を実施。確認済み1台目の失敗後に2台目に接続し、全候補失敗時には標準のDialPlanに戻った。上流テストの証明書には警告が出るため、この試験はNoise接続の順序のみを評価。実際のTLS事前確認は[PCで別途実測](muse-network-notes.md)。Muse VMでの数時間後の挙動は未確認。
+
 ## IPv4とDNS復旧先を限定した版（2026-12-30、Linux）
 
 公開用テンプレート SHA-256 `c00c134c783cf8e8120eeeba8f128f0c054a7dccf79b4be92adafe5eba3047b4`。

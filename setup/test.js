@@ -7,7 +7,7 @@ import { deploy } from './deploy.js'
 import fs from 'node:fs'
 import tls from 'node:tls'
 import { EventEmitter } from 'node:events'
-import { check, destinations } from '../review/reproducible-sh/muse-permissions.js'
+import { check, destinations, controlBatch } from '../review/reproducible-sh/muse-permissions.js'
 
 const cfg = {host:'muse-demo',regions:'tok,ord',mcp:true,ssh:true,rust:false,funnel:true,reauth:false}
 const key = 'a'.repeat(64)
@@ -74,6 +74,21 @@ try {
   }
 } finally {tls.connect=tlsConnect}
 console.log('derp_ipv4_and_tls_identity=pass')
+{
+  const resolver={resolve4:async host=>host.startsWith('control')?
+    ['192.0.2.1','192.0.2.1','192.0.2.2','127.0.0.1','::1','10.0.0.1']:['192.0.2.2','192.0.2.3']}
+  const [first]=await controlBatch(endpoints,[],'',resolver)
+  assert.deepEqual(first.slice(0,3).map(e=>e[3]),['192.0.2.1','192.0.2.2','192.0.2.3'])
+  const saved=first.slice(0,3).map(([r,h,p,ip],i)=>`${['ok','pending','denied'][i]} ${r} ${h}:${p} ${ip}`).join('\n')
+  const [again,prior]=await controlBatch(endpoints,['ok','pending','denied',...first.slice(3).map(()=>'ok')],saved,{resolve4:async()=>['192.0.2.9']})
+  assert.deepEqual(again,first)
+  const tried=[]
+  await check(again,prior,async e=>{tried.push(e[3]);return 'ok'})
+  assert.deepEqual(tried,['192.0.2.2'])
+  const [empty]=await controlBatch(endpoints,[],'',{resolve4:async()=>{throw Error()}})
+  assert.deepEqual(empty,endpoints)
+  console.log('control_dns_dedup_and_retry=pass')
+}
 assert.throws(()=>generate({tailnet:'example.com'}))
 let calls=0
 const statuses=await check(endpoints,['ok','denied','pending'],async()=>{calls++;return 'ok'})

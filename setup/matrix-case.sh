@@ -47,7 +47,7 @@ profile() (
   units=/run/systemd/system
   local app=muse-m-pc-app-$run.service daemon=muse-ts-$run.service
   local dnsName=muse-demo.demo.ts.net
-  mkdir -p -m 700 "$store" "$store/bin-muse-4" "/run/muse-ts-$run"
+  mkdir -p -m 700 "$store" "$store/bin-muse-5" "/run/muse-ts-$run"
   if [[ $auth != first ]]; then
     mkdir -p "$store/enrollment"
     printf %s "$dnsName" >"$store/identity"
