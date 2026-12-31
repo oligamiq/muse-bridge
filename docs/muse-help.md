@@ -52,6 +52,28 @@ Museの許可は**ホストとポートの組**ごとです。同じホストで
 <a id="restart"></a>
 ## SSHやMCPが応答しないときに再起動する
 
+### 自動復旧と切断の記録
+
+更新後、同じ構成で一度 `status=ready` になると自動復旧が有効になります。約1分ごとの確認でTailscaleのオフライン、ローカルAPIの無応答、Funnelの通信エラー（タイムアウト、接続失敗、HTTP 502〜504など）が3回続いたら、Muse専用のTailscaleサービスに再起動を要求します。SSHとMCPは一時的に切断されます。MCPアプリ本体やVM全体は自動再起動しません。
+
+再起動後10分間は自動で再起動しません。自動復旧の試行は直近1時間で最大3回です。認証切れ、端末名の不一致、権限設定待ち、exit nodeの停止は自動再起動の対象外です。VMや定期実行が停止している間は監視できません。
+
+**Museアプリ** で `workspace/muse-hook-status/connection.log` を開くと、UTCの時刻順に直近240件が表示されます。正常時は約15分ごと、異常時や状態の変化時はその都度記録します。原因を調べるときは、障害前の `ready` から復旧までの行を確認してください。SHや鍵を共有する必要はありません。
+
+| 表示 | 読み方 |
+| --- | --- |
+| `gap_s` / `boot=changed` | 前回の監視からの秒数 / Linuxの起動識別子が変化。長い間隔だけではVM停止とフック停止を区別できません。 |
+| `app=changed` / `daemon=changed` | MCPアプリ / Tailscaleの実行プロセスが交代 |
+| `event=offline` / `local_api_unavailable` | Tailscaleがオフラインと報告 / ローカルAPIから状態を取得できない |
+| `health=control`、`dns`、`relay` など | Tailscaleの警告を分類した手掛かり。原文や端末名は記録しません。 |
+| `event=https_probe_failed` | 公開経路の確認に失敗。`curl=6` は名前解決、`7` は接続失敗、`28` は時間切れ、`35` はTLS接続エラー。`dns`、`tcp`、`tls`、`first`、`total` は開始から各段階までの秒数です。認証なしの確認では `http=401` が正常です。 |
+| `action=request` → `event=auto_sent` → `action=recovered` | 自動復旧を決定 → 再起動要求を送信 → 再び `ready` を確認 |
+| `auto_failed` / `auto_blocked` | 再起動要求の送信失敗 / サービスや実行設定の確認で停止 |
+| `cooldown` / `hourly_limit` | 10分の待機中 / 直近1時間の試行上限に到達 |
+| `manual_sent` / `self_recovered` | 手動再起動の送信 / 再起動要求なしで復旧 |
+
+### 手動で再起動する
+
 1. 作業を保存します。SSHとMCPは一時的に切断され、実行中のコマンドが終了することがあります。旧版を使っている場合は、初回だけ[SHを更新](#update)してください。
 2. **Muse Bridge** の画面下部にある「接続が止まったときに再起動する」から `muse-restart.txt` を取得します。自分で作る場合は、同名のテキストファイルに半角小文字で `restart` とだけ書いて保存します。
 3. **Museアプリ** で `workspace` 直下に `muse-restart.txt` をアップロードします。約1分ごとの定期実行でファイルが消え、再起動が1回だけ要求されます。`workspace/muse-hook-status/status.txt` の `checked_at` が更新され、`status=ready` に戻ったら再接続します。

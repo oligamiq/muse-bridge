@@ -635,7 +635,17 @@ muse_dynamic_native_tick() (
   local protected_body legacy_body swap
   local run=$muse_auto_generation dir app prep npm con data worker pub prep_body npm_body app_body work_text
   local claim ck root how st proof view marker ps app_id cv token prefix upgraded_prefix phase prep_view view_npm step detail
-  hold() { muse_auto_note "$1" "${2-}"; return 2; }
+  local watch_active=no
+  hold() {
+    if [[ $watch_active == yes ]]; then
+      case $1 in
+        dynamic_app_failed|dynamic_setup_unavailable|dynamic_waiting_for_units|dynamic_npm_failed|dynamic_preparation_failed)
+          muse_watch_record "$1" >/dev/null 2>&1 || : ;;
+      esac
+    fi
+    muse_auto_note "$1" "${2-}"
+    return 2
+  }
   muse_dynamic_start_for_no_owner "$muse_auto_failure" "$EUID" || {
     hold dynamic_setup_unavailable "unexpected fallback trigger: failure=$muse_auto_failure euid=$EUID (${muse_auto_failure_detail-})"
     return
@@ -690,6 +700,7 @@ muse_dynamic_native_tick() (
   [[ $(muse_provider_current_intent "$run") == running ]] || { hold dynamic_stopped_or_unknown "durable intent is not running"; return; }
   if [[ ${muse_tailscale_mode-no} == yes ]]; then
     muse_workspace_guard 2>/dev/null || { hold waiting_for_readiness "focus=tailscale workspace_untrusted $muse_workspace_error"; return; }
+    watch_active=yes
     muse_permissions >/dev/null 2>&1 || :
     muse_ws_prepare 2>/dev/null || { hold waiting_for_readiness "focus=tailscale shared_dir_unavailable ${muse_ws_error:-unknown}"; return; }
     local disabled=$HOME/workspace/mcp/tools/no-exit proxy_changed=no

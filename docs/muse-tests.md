@@ -9,6 +9,7 @@ node setup/matrix.js runtime
 node setup/matrix.js api
 node setup/matrix.js change
 node setup/matrix.js restart
+node setup/matrix.js watch
 ```
 
 | 試験 | 件数 | 合格条件 |
@@ -18,18 +19,27 @@ node setup/matrix.js restart
 | `api` | 225 | PC 上の生成 API が設定変更 153 通りで期待する SH を出力し、SSH 専用と MCP ありの間の 72 通りを拒否する。 |
 | `change` | 153 | 同じ隔離環境で登録済みの状態から前後の SH の処理を順に実行する。SSH、Serve / Funnel、プロキシの起動時設定、exit node 選択、Rust の状態を再確認する。変更なしも含む。 |
 | `restart` | 15 | 初回起動後に CRLF の `muse-restart.txt` を配置。要求が一度だけ処理され、認証キーを再送せず `ready` に戻る。systemd の依存関係による停止は模擬する。exit node 経由の確認が選択前に走らないことも確認する。 |
+| `watch` | 15 | 接続後のオフラインを模擬し、3回目だけTailscaleの再起動を要求すること、再接続とログ記録、警告原文の除外を確認する。 |
 
 基本構成は SSH 専用、非公開 MCP、非公開 MCP＋SSH、Funnel MCP、Funnel MCP＋SSH の 5 種類。それぞれ追加機能なし、exit node、exit node＋Rust の 3 種類で計 15 構成。設定変更ではこの 15 構成を総当たりする。
 
 `runtime` は 15 構成 × DERP 4 指定（自動、地域、個別ノード、全地域）× 認証 3 状態（初回、登録済み、再認証）。`transport` はさらに LF、CRLF、混在、末尾改行なしの 4 形式を試す。DERP の地域・ノードは代表値を使用する。
 
-`api` は一時 HOME と localhost を使う。他の 4 試験は外部通信とホストの systemd を隔離する。`runtime`、`change`、`restart` ではダウンロード済み資材、systemd、Tailscale CLI、MCP と HTTPS の応答、Rust 導入ジョブを模擬する。`maxMs` は `transport` ではラッパーが記録した実行時間、他の 3 試験では 1 周期の処理時間の最大値。実際のログイン、外部疎通、ビルド、VM リセット後の復旧は別途実機で確認する。
+`api` は一時 HOME と localhost を使う。他の 5 試験は外部通信とホストの systemd を隔離する。`runtime`、`change`、`restart`、`watch` ではダウンロード済み資材、systemd、Tailscale CLI、MCP と HTTPS の応答、Rust 導入ジョブを模擬する。`maxMs` は `transport` ではラッパーが記録した実行時間、他の試験では計測対象の1周期の処理時間の最大値。実際のログイン、外部疎通、ビルド、VM リセット後の復旧は別途実機で確認する。
 
 並列数は `MATRIX_JOBS` で 1〜4 に絞れる。失敗時は一時ディレクトリに出力される JSON の `id` を使って対象を絞れる。例：
 
 ```sh
 MATRIX_JOBS=1 node setup/matrix.js change 1 '^ssh-none->ssh-exit$'
 ```
+
+## 接続の自動復旧とログ（2026-12-31、Linux）
+
+公開用テンプレート SHA-256 `2ce3c64e68cda8cf6f8e535189bafe6208b7bb6ebf86267aee39b691f8eada14`。
+
+- `watch` 15/15（計測対象の最長2.357秒）、`restart` 15/15、`transport` 代表96/96、`change` 代表4/4、生成APIは153件生成・72件拒否。
+- 閉域でv5の実行ファイルの起動を確認。模擬時計と模擬サービスで、タイムアウト3回、監視間隔が空いたときの連続回数リセット、認証・端末名・証明書エラー時の抑止、10分間の待機、直近1時間3回の上限と解除、停止指定、復旧記録、ログ240件の上限、リンク拒否を確認。
+- PCのsystemdユーザーサービスで試験用プロセスを `try-restart` し、実行IDの変化を確認。運用中のMuse VMで切断や自動復旧は試していない。
 
 ## 制御接続のIPv4を事前確認する版（2026-12-31、Linux）
 

@@ -103,7 +103,7 @@ for(const p of profiles){
   }
   if(suite==='change') for(const q of profiles) if(p.mcp===q.mcp)
     cases.push({id:`${p.id}->${q.id}`,p,region:'auto',auth:'saved',q})
-  if(suite==='restart') cases.push({id:p.id,p,region:'auto',auth:'first'})
+  if(suite==='restart'||suite==='watch') cases.push({id:p.id,p,region:'auto',auth:'first'})
 }
 if(suite==='api'){
   try{await transitions()}finally{fs.rmSync(tmp,{recursive:true,force:true})}

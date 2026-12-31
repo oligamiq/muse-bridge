@@ -73,6 +73,7 @@ button:disabled{opacity:.5}pre,output{white-space:pre-wrap;overflow-wrap:anywher
 <p>control と login は、Muse VMで名前解決した複数のIPv4に接続します。実際の一覧は workspace/muse-network.txt に表示されます。stun は UDP、download は Muse のプロキシ経由、exit は exit node 選択後です。障害時や実際の中継先によって追加の要求が出ることがあります。</p><pre id="list"></pre></details></section>
 <section>
 <details><summary>接続が止まったときに再起動する</summary>
+<p>接続成功後、通信異常が3回続くとTailscaleの自動再起動を試します。直近1時間で最大3回、再起動後は10分待ちます。経過は Museアプリの <code>workspace/muse-hook-status/connection.log</code> に記録されます。</p>
 <p>作業を保存し、下のファイルをダウンロードして、Museアプリから workspace 直下にアップロードします。次の定期実行で Muse Bridge がファイルを削除し、接続サービスを再起動します。SSH と MCP は一時切断されます。</p>
 <a download="muse-restart.txt" href="data:text/plain;charset=utf-8,restart%0A">muse-restart.txt をダウンロード</a></details></section>
 <script type="module" src="/ui.js"></script></html>

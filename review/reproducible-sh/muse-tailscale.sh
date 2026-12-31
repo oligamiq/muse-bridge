@@ -320,6 +320,123 @@ muse_ts_upgrade_unit() (
     mv -T "$tmp" "$dir/$unit" && muse_standard_native_reload
 )
 
+# The tick holds the worker lock. Only fixed labels and numeric diagnostics
+# enter the log. Keep the restart budget separate from the readable history.
+muse_watch_record() (
+  set +x
+  umask 077
+  local ws=$HOME/workspace leaf=muse-hook-status
+  [[ ! -L $ws ]] && cd -P -- "$ws" && [[ $PWD == "$ws" && $(stat -c %u .) == 0 ]] || return 1
+  [[ -d $leaf ]] || mkdir -m 700 "$leaf" || return 1
+  [[ ! -L $leaf ]] && cd -P "$leaf" &&
+    [[ $PWD == "$ws/$leaf" && $(stat -c %u:%a .) =~ ^0:(700|2700)$ ]] || return 1
+  timeout -k 0.1 0.8 /usr/bin/node --input-type=module - "$1" "${2-}" \
+    "${muse_watch_stamp-}" "${muse_watch_health-}" "${muse_watch_probe-}" \
+    "${muse_host-}:${muse_ssh-}:${muse_mcp-}:${muse_funnel-}:${muse_funnel_host-}:${muse_regions-}:${muse_egress_exit_ip-}" \
+    "${app_id-}" <<'WATCH'
+import fs from 'node:fs'
+import {createHash,randomUUID} from 'node:crypto'
+const [event,eligible,stamp,health,probe,config,app]=process.argv.slice(2)
+const hash=value=>createHash('sha256').update(value).digest('hex').slice(0,24)
+const state='.connection-state.json',log='connection.log'
+function read(path,limit){
+  const s=fs.lstatSync(path,{throwIfNoEntry:false})
+  if(!s) return ''
+  if(!s.isFile() || s.uid!==0 || s.nlink!==1 || (s.mode&0o777)!==0o600 || s.size>limit) throw Error()
+  return fs.readFileSync(path,'utf8')
+}
+function write(path,text){
+  const tmp='.watch-'+randomUUID()
+  fs.writeFileSync(tmp,text,{mode:0o600,flag:'wx'})
+  try {fs.renameSync(tmp,path)} finally {fs.rmSync(tmp,{force:true})}
+}
+const now=Math.floor(Date.now()/1000)
+const prev=JSON.parse(read(state,4096)||'{}')
+const boot=hash(fs.readFileSync('/proc/sys/kernel/random/boot_id','utf8'))
+const session=stamp?hash(stamp):''
+const scope=hash(config)
+const gap=prev.time===undefined?0:now-prev.time
+const same=prev.scope===scope && prev.boot===boot
+const changed=!!session && !!prev.session && session!==prev.session
+const appChanged=!!app && !!prev.app && hash(app)!==prev.app
+const attempts=(prev.attempts??[]).filter(t=>Number.isSafeInteger(t) && now-t<3600)
+const ready=event==='ready'
+const inhibit=/^(identity_mismatch|reauthentication_required|NeedsMachineAuth|enrollment_|mcp_auth_check_failed|ssh_setup_failed|exit_clear_failed|funnel_permission_or_route_pending|serve_permission_or_route_pending)/.test(event)
+const armed=ready || (same && prev.armed===true && !inhibit)
+const fault=eligible==='yes' && armed && session
+let count=fault?Math.min(3,1+(gap>=0 && gap<=150 && !changed && same ? prev.count||0:0)):0
+let action='none'
+let pending=prev.pending===true
+let cooldown=prev.cooldown||0
+if(event==='manual_sent' || event==='auto_sent'){
+  pending=true
+  cooldown=now+600
+}else if(ready && (pending || prev.count>0)){
+  action=pending?'recovered':'self_recovered'
+  pending=false
+}else if(count===3){
+  if(now<cooldown) action='cooldown'
+  else if(attempts.length>=3) action='hourly_limit'
+  else {
+    // Reserve before submitting: a killed hook must not loop on restart.
+    attempts.push(now)
+    cooldown=now+600
+    count=0
+    action='request'
+  }
+}
+const keep=!ready || prev.event!==event || action!=='none' || !same || changed || appChanged ||
+  gap>150 || gap<0 || now-(prev.logged||0)>=900 || health!==prev.health
+const next={time:now,boot,scope,session:session||prev.session||'',app:app?hash(app):prev.app,armed,count,pending,
+  attempts,cooldown,event,health,logged:keep?now:prev.logged}
+write(state,JSON.stringify(next))
+if(keep){
+  const fields=[new Date(now*1000).toISOString(),`event=${event}`,`gap_s=${gap}`,
+    `boot=${!prev.boot?'first':prev.boot===boot?'same':'changed'}`,
+    `app=${!app?'unknown':!prev.app?'first':appChanged?'changed':'same'}`,
+    `daemon=${!session?'unknown':!prev.session?'first':changed?'changed':'same'}`,`health=${health||'unknown'}`,
+    `failures=${action==='request'?3:count}`,`action=${action}`,`attempts_1h=${attempts.length}`]
+  if(/^http=\d{3} curl=\d{1,3}( (dns|tcp|tls|first|total)=[\d.]{1,16}){5}$/.test(probe)) fields.push(probe)
+  try{
+    const lines=read(log,131072).trimEnd().split('\n').filter(Boolean).slice(-239)
+    write(log,[...lines,fields.join(' ')].join('\n')+'\n')
+  }catch{} // A damaged log must not prevent recovery.
+}
+console.log(action)
+WATCH
+)
+
+muse_watch() {
+  local event=${1%% *} eligible=no action body result=auto_blocked
+  case $event in
+    offline|local_api_unavailable) eligible=yes ;;
+    https_probe_failed)
+      # Never infer a transport outage from a certificate/auth failure.
+      if [[ ${muse_watch_probe-} =~ ^http=000\ curl=(6|7|28|35|52|55|56)\  ||
+            ${muse_watch_probe-} =~ ^http=(502|503|504)\ curl=0\  ]]; then eligible=yes; fi ;;
+    ready|identity_mismatch|reauthentication_required|enrollment_pending_or_failed|enrollment_requested|reconnecting|mcp_auth_check_failed|https_probe_pending|probe_unavailable|probe_submission_failed|funnel_permission_or_route_pending|serve_permission_or_route_pending|serve_start_pending|ssh_setup_failed|exit_clear_failed|manual_sent|manual_failed) ;;
+    backend=NeedsMachineAuth|backend=Starting|backend=unknown) event=${event#backend=} ;;
+    daemon_start=*|funnel_start=*) event=${event%%=*} ;;
+    *) event=setup_pending ;;
+  esac
+  if [[ ${muse_watch_health-} == *auth* ]]; then eligible=no; fi
+  action=$(muse_watch_record "$event" "$eligible" 2>/dev/null) || { muse_watch_result=' recovery=watch_unavailable'; return 0; }
+  [[ $action == request ]] || return 0
+  # Never restart a replacement process, an edited unit, or a stopped service.
+  if body=$(muse_ts_unit daemon) &&
+     muse_dynamic_checked_file "$dir/$daemon" 644 "$body"$'\n' &&
+     muse_standard_exact_loaded "$daemon" "$dir/$daemon" &&
+     [[ $(muse_standard_process_stamp "$daemon") == "$muse_watch_stamp" &&
+        $(muse_provider_current_intent "$run") == running ]]; then
+    result=auto_failed
+    if timeout -k 0.1 0.7 systemctl --system --no-block --no-ask-password try-restart "$daemon" >/dev/null 2>&1; then
+      result=auto_sent
+    fi
+  fi
+  muse_watch_record "$result" >/dev/null 2>&1 || :
+  muse_watch_result=" recovery=$result"
+}
+
 # Called under the tick lock after the unit and intent checks. Only a fixed
 # command is accepted. Consume it before submission so failures cannot loop.
 muse_requested_restart() {
@@ -342,15 +459,17 @@ if (current.dev !== s.dev || current.ino !== s.ino || current.ctimeMs !== s.ctim
 fs.unlinkSync(path)
 REQUEST
   if timeout -k 0.1 0.7 systemctl --system --no-block --no-ask-password restart "$unit"; then
+    muse_watch manual_sent || :
     muse_auto_note waiting_for_readiness 'focus=restart restart_requested'
   else
+    muse_watch manual_failed || :
     muse_auto_note waiting_for_readiness 'focus=restart restart_submission_failed'
   fi
   return 0
 }
 
 muse_ts_service() {
-  local unit=$1 role=$2 body view
+  local unit=$1 role=$2 body view stamp
   body=$(muse_ts_unit "$role") || return 1
   body+=$'\n'
   if [[ ! -e $dir/$unit ]]; then
@@ -360,7 +479,10 @@ muse_ts_service() {
   fi
   muse_dynamic_checked_file "$dir/$unit" 644 "$body" && muse_standard_exact_loaded "$unit" "$dir/$unit" || return 1
   if [[ $role == daemon && ${muse_mcp-yes} == no ]] && muse_requested_restart "$unit"; then exit 2; fi
-  if muse_standard_process_stamp "$unit" >/dev/null; then return 0; fi
+  if stamp=$(muse_standard_process_stamp "$unit"); then
+    if [[ $role == daemon ]]; then muse_watch_stamp=$stamp; fi
+    return 0
+  fi
   view=$(muse_standard_native_show "$unit") || return 1
   if [[ $view == *ActiveState=inactive* || $view == *ActiveState=failed* ]]; then
     [[ $(muse_provider_current_intent "$run") == running ]] && muse_standard_native_start "$unit" || return 1
@@ -396,9 +518,20 @@ muse_ts_status() {
     import fs from "node:fs"
     const s = JSON.parse(fs.readFileSync(0,"utf8"))
     const name = s.Self?.DNSName?.replace(/\.$/,"")
-    if (s.BackendState === "Running" && s.Self?.Online &&
-        /^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net$/.test(name) && name.split(".")[0] === process.argv[1]) console.log(name)
-    else if (["NeedsLogin","NeedsMachineAuth","Stopped","Starting","Running"].includes(s.BackendState))
+    if (s.BackendState === "Running") {
+      if (!/^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net$/.test(name) || name.split(".")[0] !== process.argv[1]) {
+        console.log("Mismatch")
+      } else {
+        const warnings=Array.isArray(s.Health)?s.Health.join(" "):""
+        const tags=Object.entries({auth:/auth|login|expir/i,control:/control|coordination/i,
+          dns:/dns|resolv/i,relay:/derp|relay/i,network:/network|internet/i})
+          .filter(([,pattern])=>pattern.test(warnings)).map(([tag])=>tag)
+        const expiry=Date.parse(s.Self.KeyExpiry)
+        if(s.Self.Expired || (expiry>0 && expiry<=Date.now())) console.log("Expired")
+        else console.log(name,s.Self.Online===true?"online":s.Self.Online===false?"offline":"unknown",
+            tags.join(",") || (warnings?"other":"clear"))
+      }
+    } else if (["NeedsLogin","NeedsMachineAuth","Stopped","Starting"].includes(s.BackendState))
       console.log(s.BackendState)
   ' "${muse_host-muse-mcp}" 2>/dev/null
 }
@@ -485,6 +618,7 @@ muse_ts_https_probe() {
   [[ $row == "$iid $dns "* ]] || return 1
   detail=${row#"$iid $dns "}
   [[ $detail =~ ^http=[0-9]{3}\ curl=[0-9]{1,3}\ dns=[0-9.]+\ tcp=[0-9.]+\ tls=[0-9.]+\ first=[0-9.]+\ total=[0-9.]+$ ]] || return 1
+  muse_watch_probe=$detail
   muse_probe_detail="https_probe_failed $detail"
   if [[ $detail == 'http=000 curl=35 '* ]]; then
     proxy=$(muse_ts_proxy_probe "$dns" 2>/dev/null) || proxy=unavailable
@@ -697,7 +831,12 @@ muse_ts_tick() (
   local store=$HOME/workspace/.muse-tailscale store_id launcher base=. daemon=muse-ts-$run.service funnel=muse-funnel-$run.service
   local socket=/run/muse-ts-$run/local.sock bin=$base/bin-muse-5 dns path rc tmp muse_probe_via= muse_probe_egress=
   local archive=/run/muse-public-download-$run/tailscale-muse-5.tgz
-  wait_ts() { muse_auto_note waiting_for_readiness "focus=tailscale $1"; exit 2; }
+  local muse_watch_result= muse_watch_stamp= muse_watch_probe= muse_watch_health= online= row=
+  wait_ts() {
+    muse_watch "$1" || :
+    muse_auto_note waiting_for_readiness "focus=tailscale $1$muse_watch_result"
+    exit 2
+  }
   muse_workspace_guard || wait_ts "workspace_untrusted $muse_workspace_error"
   cd -P -- "$HOME/workspace" && [[ $PWD == "$HOME/workspace" && $(stat -c %u .) == 0 ]] || wait_ts workspace_changed
   [[ -d .muse-tailscale ]] || mkdir -m 700 .muse-tailscale || wait_ts state_create_failed
@@ -726,7 +865,8 @@ muse_ts_tick() (
   fi
   muse_ts_ssh_env || wait_ts ssh_environment_failed
   muse_ts_service "$daemon" daemon || { rc=$?; wait_ts "daemon_start=$rc"; }
-  dns=$(muse_ts_status) || wait_ts local_api_unavailable
+  row=$(muse_ts_status) || wait_ts local_api_unavailable
+  read -r dns online muse_watch_health <<< "$row"
   case $dns in
     NeedsLogin)
       [[ -n $muse_device_key ]] || wait_ts reauthentication_required
@@ -734,10 +874,16 @@ muse_ts_tick() (
       muse_ts_register || wait_ts enrollment_pending_or_failed
       wait_ts enrollment_requested ;;
     Stopped) muse_ts_cli 1 up --timeout=500ms >/dev/null || :; wait_ts reconnecting ;;
-    Running) wait_ts offline_or_dns_name_mismatch ;;
+    Mismatch) wait_ts identity_mismatch ;;
+    Expired) wait_ts reauthentication_required ;;
     "$muse_host".*.ts.net) ;;
     *) wait_ts "backend=${dns:-unknown}" ;;
   esac
+  if [[ $online == offline || $online == unknown ]]; then
+    muse_dynamic_checked_file "$base/identity" 600 "$dns" || wait_ts identity_mismatch
+    [[ $online == offline ]] && wait_ts offline
+    wait_ts backend=unknown
+  fi
   if [[ ! -e $base/identity && ! -L $base/identity ]]; then
     (set -C; printf %s "$dns" > "$base/identity") || wait_ts identity_write_failed
   fi
@@ -783,6 +929,7 @@ muse_ts_tick() (
     fi
   fi
   if [[ $muse_mcp == no ]]; then
+    muse_watch ready || :
     muse_auto_note ready "ssh=$ssh_label host=$dns$muse_probe_egress rust=$muse_rust_status"
     printf '%s\n' muse_helper_v1_ok
     exit 0
@@ -810,6 +957,7 @@ muse_ts_tick() (
       if (!Object.values(s.Foreground??{}).some(r=>!r.AllowFunnel?.[h] &&
         r.Web?.[h]?.Handlers?.["/"]?.Proxy==="http://127.0.0.1:17866")) process.exit(1)
     ' "$dns" 2>/dev/null || wait_ts serve_permission_or_route_pending
+    muse_watch ready || :
     muse_auto_note ready "ssh=$ssh_label private=https://$dns/mcp$muse_probe_egress rust=$muse_rust_status"
     printf '%s\n' muse_helper_v1_ok
     exit 0
@@ -817,6 +965,7 @@ muse_ts_tick() (
   muse_ts_service "$funnel" funnel || { rc=$?; wait_ts "funnel_start=$rc host=$dns"; }
   muse_ts_route "$dns" || wait_ts "funnel_permission_or_route_pending host=$dns"
   muse_ts_https_probe || wait_ts "$muse_probe_detail host=$dns"
+  muse_watch ready || :
   muse_auto_note ready "ssh=$ssh_label upstream=https://$dns/mcp unauthenticated_http=401$muse_probe_via$muse_probe_egress rust=$muse_rust_status"
   printf '%s\n' muse_helper_v1_ok
 )

@@ -31,8 +31,8 @@ case " $* " in
     fi ;;
   *' daemon-reload '*) : ;;
   *' stop '*) rm -f "/tmp/$unit" ;;
-  *' start '*|*' restart '*)
-    if [[ $* == *' restart '* ]]; then
+  *' start '*|*' restart '*|*' try-restart '*)
+    if [[ $* == *' restart '* || $* == *' try-restart '* ]]; then
       echo "$unit" >>/tmp/restarted
       # Simulate systemd's BindsTo stop propagation to daemon and route.
       if [[ $unit == muse-m-pc-app-* ]]; then rm -f /tmp/muse-ts-*.service; fi

@@ -46,7 +46,7 @@ profile() (
   store=$ws/.muse-tailscale
   units=/run/systemd/system
   local app=muse-m-pc-app-$run.service daemon=muse-ts-$run.service
-  local dnsName=muse-demo.demo.ts.net
+  local dnsName=muse-demo.demo.ts.net outage=no
   mkdir -p -m 700 "$store" "$store/bin-muse-5" "/run/muse-ts-$run"
   if [[ $auth != first ]]; then
     mkdir -p "$store/enrollment"
@@ -75,6 +75,10 @@ profile() (
         esac ;;
       status)
         if [[ ! -f /tmp/logged-in ]]; then echo '{"BackendState":"NeedsLogin"}'; return; fi
+        if [[ $outage == yes ]]; then
+          printf '{"BackendState":"Running","Self":{"Online":false,"DNSName":"%s."},"Health":["coordination failed: private-value-must-not-appear"]}\n' "$dnsName"
+          return
+        fi
         local selected=false
         [[ ! -e /tmp/selected ]] || selected=true
         printf '{"BackendState":"Running","Self":{"Online":true,"DNSName":"%s."},"Peer":{"k":{"ID":"p","DNSName":"pc.demo.ts.net.","TailscaleIPs":["100.101.102.103"],"ExitNodeOption":true,"ExitNode":%s,"Online":true}},"ExitNodeStatus":{"ID":"p","Online":true}}\n' "$dnsName" "$selected" ;;
@@ -152,6 +156,31 @@ profile() (
     else [[ ! -f /tmp/muse-$role-$run.service ]] || fail "unexpected $role"; fi
   done
   if [[ $rust == installed ]]; then [[ -f /tmp/rust-job ]] || fail rust; fi
+  if [[ $suite == watch ]]; then
+    local log=$ws/muse-hook-status/connection.log
+    grep -q 'event=ready' "$log" || fail unarmed
+    outage=yes
+    for tick in 1 2 3; do
+      start=$(date +%s%3N)
+      rc=0
+      (muse_main) >/tmp/output 2>/tmp/error || rc=$?
+      elapsed=$(( $(date +%s%3N) - start ))
+      if ((elapsed>max)); then max=$elapsed; fi
+      ((elapsed < 10000)) || fail budget
+      [[ $rc == 2 ]] && grep -q 'focus=tailscale offline' "$status" || fail offline
+      if ((tick<3)) && [[ -e /tmp/restarted ]]; then fail premature-restart; fi
+    done
+    [[ -f /tmp/restarted && $(</tmp/restarted) == "$daemon" ]] || fail auto-restart
+    grep -q 'event=offline .*health=control failures=3 action=request' "$log" || fail diagnostic
+    grep -q 'event=auto_sent' "$log" || fail submission
+    outage=no
+    for tick in {1..5}; do
+      if (muse_main) >/tmp/output 2>/tmp/error; then break; fi
+    done
+    grep -q 'event=ready .*action=recovered' "$log" || fail recovery
+    grep -qx 'status=ready' "$status" || fail not-ready
+    if grep -Eq 'private-value|tskey-|muse-demo|demo.ts.net|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$log"; then fail disclosure; fi
+  fi
   if [[ $suite == restart ]]; then
     local target=$app
     [[ $route != ssh ]] || target=$daemon

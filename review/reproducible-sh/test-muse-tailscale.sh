@@ -199,6 +199,87 @@ run=$muse_auto_generation
   echo restart_file_guard=pass
 )
 (
+  # Simulate elapsed time inside the closed test namespace.
+  mkdir /tmp/watch
+  mkdir /tmp/watch/workspace
+  HOME=/tmp/watch
+  log=$HOME/workspace/muse-hook-status/connection.log
+  watch_state=${log%/*}/.connection-state.json
+  cat >/tmp/watch-clock.js <<'JS'
+Date.now=()=>Number(process.env.TEST_CLOCK)*1000
+JS
+  export TEST_CLOCK=1800000000
+  timeout(){
+    if [[ $4 == systemctl ]]; then
+      [[ ${*: -2} == "try-restart $daemon" ]] || return 1
+      echo request >>/tmp/watch/requests
+      return 0
+    fi
+    NODE_OPTIONS=--import=/tmp/watch-clock.js command timeout "$@"
+  }
+  daemon=muse-ts-$run.service
+  dir=/run
+  muse_watch_stamp=$'123\t11111111111111111111111111111111'
+  muse_standard_process_stamp(){ echo "$muse_watch_stamp"; }
+  muse_provider_current_intent(){ echo running; }
+  muse_standard_exact_loaded(){ return 0; }
+  muse_ts_unit(){ echo verified; }
+  muse_dynamic_checked_file(){ [[ $1 == "$dir/$daemon" && $3 == $'verified\n' ]]; }
+  tick(){ TEST_CLOCK=$((TEST_CLOCK+60)); muse_watch "$1"; }
+  three(){ tick "$1"; tick "$1"; tick "$1"; }
+  three offline
+  tick ready
+  tick offline
+  tick offline
+  TEST_CLOCK=$((TEST_CLOCK+200))
+  tick offline
+  tick ready
+  grep -q 'gap_s=260 .*failures=1' "$log"
+  grep -q 'action=self_recovered' "$log"
+  tick identity_mismatch
+  three local_api_unavailable
+  tick ready
+  tick reauthentication_required
+  three offline
+  tick ready
+  muse_watch_probe='http=000 curl=60 dns=0.1 tcp=0.2 tls=0 first=0 total=0.3'
+  three https_probe_failed
+  [[ ! -e /tmp/watch/requests ]]
+  muse_watch_probe=${muse_watch_probe/curl=60/curl=28}
+  three https_probe_failed
+  grep -q 'event=auto_sent' "$log"
+  grep -q 'http=000 curl=28' "$log"
+  muse_watch_probe=
+  tick ready
+  grep -q 'action=recovered' "$log"
+  three offline
+  grep -q 'action=cooldown' "$log"
+  [[ $(wc -l </tmp/watch/requests) == 1 ]]
+  for i in 1 2 3; do
+    TEST_CLOCK=$((TEST_CLOCK+600))
+    three offline
+  done
+  grep -q 'action=hourly_limit' "$log"
+  [[ $(wc -l </tmp/watch/requests) == 3 ]]
+  TEST_CLOCK=$((TEST_CLOCK+3600))
+  three offline
+  [[ $(wc -l </tmp/watch/requests) == 4 ]]
+  [[ $(stat -c %a "$log") == 600 && $(stat -c %a "$watch_state") == 600 ]]
+  TEST_CLOCK=$((TEST_CLOCK+600))
+  muse_provider_current_intent(){ echo stopped; }
+  three offline
+  grep -q 'event=auto_blocked' "$log"
+  [[ $(wc -l </tmp/watch/requests) == 4 ]]
+  seq 1 240 >"$log"
+  tick ready
+  [[ $(wc -l <"$log") == 240 && $(head -1 "$log") == 2 ]]
+  rm "$log"
+  ln -s /tmp/original "$log"
+  tick offline
+  [[ -L $log && $(</tmp/original) == restart ]]
+  echo recovery_limits_and_log=pass
+)
+(
   pub=/run
   cat >/tmp/head.js <<'JS'
 globalThis.fetch = async (url, options) => {

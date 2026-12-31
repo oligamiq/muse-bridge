@@ -332,6 +332,9 @@ muse_auto_note() {
     case $5 in ok|unavailable) printf "path_sync=%s\n" "$5" >> "$temp" ;; esac
     if [[ $6 == yes ]]; then
       case "$phase $raw_detail" in
+        *recovery=auto_sent*) help="連続した通信異常のためTailscaleの再起動を要求しました。経過はconnection.logに記録します。" ;;
+        *recovery=auto_failed*|*recovery=auto_blocked*|*recovery=watch_unavailable*) help="自動復旧できませんでした。connection.logと定期実行の状態を確認してください。" ;;
+        *focus=tailscale\ offline*) help="Tailscaleがオフラインです。connection.logに経過を記録しています。" ;;
         *restart_submission_failed*) help="再起動要求を送れませんでした。muse-restart.txtを再度アップロードしてください。" ;;
         *focus=restart\ restart_requested*) help="Muse Bridgeの再起動を要求しました。readyに戻ったら再接続してください。" ;;
         *reauthentication_required*|*enrollment_pending_or_failed*) help="Tailscale登録を確認。失敗時は新しい一回用キーと再認証を選びSHを再生成してください。" ;;
