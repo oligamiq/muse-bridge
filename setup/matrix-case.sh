@@ -155,7 +155,10 @@ profile() (
     if [[ $route == "$role" ]]; then [[ -f /tmp/muse-$role-$run.service ]] || fail "missing $role"
     else [[ ! -f /tmp/muse-$role-$run.service ]] || fail "unexpected $role"; fi
   done
-  if [[ $rust == installed ]]; then [[ -f /tmp/rust-job ]] || fail rust; fi
+  if [[ $rust == installed ]]; then
+    [[ -f /tmp/rust-job ]] || fail rust
+    grep -q 'event=rust_install_complete$' "$ws/muse-hook-status/install.log" || fail rust_log
+  fi
   if [[ $suite == watch ]]; then
     local log=$ws/muse-hook-status/connection.log
     grep -q 'event=ready' "$log" || fail unarmed

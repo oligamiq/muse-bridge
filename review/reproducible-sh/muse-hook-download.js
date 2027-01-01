@@ -9,6 +9,11 @@ export async function transfer(dir, item, signal) {
   const { name, limit, url, hash } = item
   const final = `${dir}/${name}`
   const part = `${final}.part`
+  for (const file of [final,part]) {
+    const s=fs.lstatSync(file,{throwIfNoEntry:false})
+    if(s && (!s.isFile() || s.nlink!==1 || s.uid!==process.getuid() || (s.mode&0o022)))
+      throw new Failure('unsafe_cache')
+  }
   const valid = file => {
     const data = fs.readFileSync(file)
     return hash.startsWith('sha512-')
@@ -16,7 +21,7 @@ export async function transfer(dir, item, signal) {
       : digest(data) === hash
   }
   if (fs.existsSync(final)) {
-    if (valid(final)) return
+    if (valid(final)) return 'reused'
     fs.unlinkSync(final)
   }
   const offset = fs.existsSync(part) ? fs.statSync(part).size : 0
@@ -25,6 +30,7 @@ export async function transfer(dir, item, signal) {
     fs.renameSync(part, final)
   }
   if (offset && valid(part)) return publish()
+  if (process.argv[4]==='offline') throw new Failure('missing_proxy')
   const headers = { 'accept-encoding': 'identity' }
   if (offset) headers.range = `bytes=${offset}-`
   const get = target => fetch(target, { headers, signal, redirect: 'manual' })
@@ -72,7 +78,7 @@ export async function transfer(dir, item, signal) {
 }
 
 async function poll() {
-  if (!process.allowedNodeEnvironmentFlags.has('--use-env-proxy'))
+  if (process.argv[4]!=='offline' && !process.allowedNodeEnvironmentFlags.has('--use-env-proxy'))
     return console.log('node_proxy_unsupported')
   const signal = AbortSignal.timeout(4500)
   const lock = Buffer.from(lockData, 'base64')
@@ -103,25 +109,28 @@ async function poll() {
     if (previous?.count >= 3 && Date.now() < previous.until)
       return console.log(`completed=${previous.index}/${items.length} reason=backoff retry_at_ms=${previous.until}`)
   }
+  let reused=true
   for (const [i, item] of items.entries()) {
     try {
       signal.throwIfAborted()
-      await transfer(workspace, item, signal)
+      if(await transfer(workspace, item, signal)!=='reused') reused=false
     } catch (error) {
+      if(process.argv[4]==='offline') return console.log('missing_proxy')
       const part = `${workspace}/${item.name}.part`
       const bytes = fs.existsSync(part) ? fs.statSync(part).size : 0
       const reason = signal.aborted ? 'budget' : classify(error).reason
       const count = previous?.index === i && previous.bytes === bytes ? previous.count + 1 : 1
+      fs.rmSync(`${stalled}.tmp`,{force:true})
       fs.writeFileSync(`${stalled}.tmp`, JSON.stringify({
         index: i, bytes, count, until: Date.now() + 300000
-      }), { mode: 0o600 })
+      }), { mode: 0o600, flag:'wx' })
       fs.renameSync(`${stalled}.tmp`, stalled)
       console.log(`asset=${i < 2 ? item.name : 'npm'} completed=${i}/${items.length} bytes=${bytes} reason=${reason}`)
       return
     }
   }
   fs.rmSync(stalled, { force: true })
-  console.log('verified')
+  console.log(reused?'verified_reused':'verified_downloaded')
 }
 
 try { await poll() } catch { console.log('setup_failed') }

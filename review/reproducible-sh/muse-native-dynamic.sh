@@ -23,7 +23,7 @@ muse_dynamic_role_unit() {
         printf 'LoadCredential=m-pc-egress:/run/muse-m-pc-%s/m-pc-egress\n' "$r"
       fi
       printf '%s\n' 'Type=oneshot' 'RemainAfterExit=yes' 'TimeoutStartSec=1800' 'Restart=no'
-      if [[ $role == npm || ${4-} == offline ]]; then printf '%s\n' 'PrivateNetwork=yes'; fi ;;
+      if [[ $role == npm || ${4-} == offline || ${4-} == cached ]]; then printf '%s\n' 'PrivateNetwork=yes'; fi ;;
     app)
       printf '%s\n' 'Type=exec' 'Restart=on-failure' 'RestartSec=5s'
       printf 'RuntimeDirectory=muse-m-pc-app-home-%s\nRuntimeDirectoryMode=0700\n' "$r"
@@ -46,7 +46,13 @@ muse_dynamic_role_unit() {
         printf 'LoadCredential=m-pc-worker-upstream-key:/run/muse-m-pc-%s/m-pc-worker-upstream-key\n' "$r"
       fi ;;
   esac
-  printf 'ExecStart=/usr/bin/bash --noprofile --norc %s %s %s\n' "$worker" "$role" "$r"
+  if [[ ${4-} == cached && $role != app ]]; then
+    printf 'BindReadOnlyPaths=/home/hatch/workspace/.muse-bridge/downloads:/run/muse-public-download-%s\n' "$r"
+    printf 'StandardOutput=truncate:%s/%s.events\n' "${worker%/*}" "$role"
+    printf 'ExecStart=/usr/bin/bash --noprofile --norc %s/bundle-v1.sh %s %s %s\n' "${worker%/*}" "$role" "$r" "$worker"
+  else
+    printf 'ExecStart=/usr/bin/bash --noprofile --norc %s %s %s\n' "$worker" "$role" "$r"
+  fi
 }
 
 muse_dynamic_checked_file() {
@@ -636,6 +642,7 @@ muse_dynamic_native_tick() (
   local run=$muse_auto_generation dir app prep npm con data worker pub prep_body npm_body app_body work_text
   local claim ck root how st proof view marker ps app_id cv token prefix upgraded_prefix phase prep_view view_npm step detail
   local watch_active=no
+  local cache= cached=no
   hold() {
     if [[ $watch_active == yes ]]; then
       case $1 in
@@ -701,6 +708,8 @@ muse_dynamic_native_tick() (
   if [[ ${muse_tailscale_mode-no} == yes ]]; then
     muse_workspace_guard 2>/dev/null || { hold waiting_for_readiness "focus=tailscale workspace_untrusted $muse_workspace_error"; return; }
     watch_active=yes
+    cache=$HOME/workspace/.muse-bridge
+    muse_cache_prepare || { hold dynamic_setup_unavailable 'cache directory untrusted'; return; }
     muse_permissions >/dev/null 2>&1 || :
     muse_ws_prepare 2>/dev/null || { hold waiting_for_readiness "focus=tailscale shared_dir_unavailable ${muse_ws_error:-unknown}"; return; }
     local disabled=$HOME/workspace/mcp/tools/no-exit proxy_changed=no
@@ -720,6 +729,15 @@ muse_dynamic_native_tick() (
       muse_ts_tick
       return $?
     fi
+    muse_dynamic_publish "$pub/bundle-v1.sh" "$(declare -f muse_bundle_tar muse_bundle_stage)"$'\nmuse_bundle_stage "$@"\n' || return 2
+    # Existing running units retain their exact bytes until registration is
+    # lost. Seed the archive without stopping the live MCP service.
+    if [[ ! -e $dir/$prep ]] || grep -Fq '/bundle-v1.sh prepare ' "$dir/$prep"; then
+      cached=yes
+      prep_body=$(muse_dynamic_role_unit "$run" prepare "$worker" cached)$'\n' || return 2
+      npm_body=$(muse_dynamic_role_unit "$run" npm "$worker" cached)$'\n' || return 2
+      muse_bundle_events || :
+    fi
   fi
 
   prefix=$(muse_dynamic_worker_prefix) || return 2
@@ -732,7 +750,27 @@ muse_dynamic_native_tick() (
     return
   }
   if [[ $(muse_recovery_state_from_snapshot running "$app" "$run" <<< "$view") == registration_absent ]]; then
-    muse_download_ready || return 2
+    # /run may have been cleared while StateDirectory is still intact.
+    # Try packing that installation before fetching any release bytes.
+    if [[ $cached == yes && ! -e $cache/downloads/runtime-v1.tar && ! -e $pub/snapshot-failed &&
+          -d /var/lib/muse-m-pc-data-$run/workspace/m-pc/node_modules ]]; then
+      muse_bundle_snapshot >/dev/null 2>&1 || :
+      if [[ ! -e $pub/snapshot-failed ]]; then
+        hold dynamic_waiting_for_units 'focus=runtime_cache verifying_existing_install'
+        return
+      fi
+    fi
+    if [[ $cached == yes ]] && muse_bundle_valid "$cache/downloads/runtime-v1.tar"; then
+      muse_install_note runtime_cache_verified || :
+    else
+      if [[ $? == 124 ]]; then hold dynamic_waiting_for_units 'focus=runtime_cache verification_timeout'; return; fi
+      if [[ $cached == yes && -e $cache/downloads/runtime-v1.tar ]]; then
+        muse_install_note snapshot_invalid || :
+        rm -f -- "$cache/downloads/runtime-v1.tar" || return 2
+      fi
+      muse_download_ready || return 2
+      if [[ $cached == yes ]]; then rm -f "$pub/snapshot-failed" "$pub/snapshot-started"; fi
+    fi
     step=
     if ! muse_dynamic_publish "$worker" "$work_text"; then step="failed to publish $worker"
     elif ! muse_standard_stage_credential "$run" m-pc-worker-upstream-key "$muse_prepared_upstream"; then step="failed to stage m-pc-worker-upstream-key credential"
@@ -852,6 +890,7 @@ muse_dynamic_native_tick() (
     hold dynamic_waiting_for_units "prepare=$prep_state npm=$npm_state app=$app_state focus=$focus $detail"; return
   fi
   IFS=$'\t' read -r _ app_id <<< "$ps"
+  if [[ -n $cache ]]; then muse_bundle_snapshot >/dev/null 2>&1 || :; fi
   # The application has Requires+After on the actual network-off npm oneshot.
   # The Connector is not installed until that app is active and owns its listener.
   cv=$(muse_standard_native_show "$con") || {

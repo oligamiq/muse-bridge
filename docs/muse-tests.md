@@ -33,6 +33,16 @@ node setup/matrix.js watch
 MATRIX_JOBS=1 node setup/matrix.js change 1 '^ssh-none->ssh-exit$'
 ```
 
+## インストールの再利用と確認間隔（2027-01-02、Linux）
+
+公開用テンプレート SHA-256 `1f6b2d50000d2f344cdcd1a71488164f9578f7d7d82a39577230dd0d2a674892`。
+
+- 閉域で Desktop Commander 0.3.6 と lock に基づく npm 依存ファイルから作成した 230,615,040 バイトの tar を使用。非 root で空の実行領域から復元し、npm を再実行せずに再利用できた。`dist/index.js` の改変後は不一致を検出し、同じ tar から復元できた。別の試験でプロキシなしで公開資材のハッシュを再確認した。
+- 準備用と npm 用の unit は `systemd-analyze verify` で検証。閉域試験でキャッシュのシンボリックリンク拒否、履歴の重複防止、正常時の確認の省略と5分・15分経過後の再確認を検査した。時刻と疎通結果は模擬した。
+- `transport` は Funnel＋SSH＋exit node、自動地域の12件に合格。`api` は生成153件、仕様どおりの拒否72件。Rust の既存環境の基準作成と再利用は代替の実行ファイルで確認した。
+- 復元した実物を外部ネットワークから隔離し、読み取り専用で起動。ループバックで `initialize`、`tools/list`、`tools/call`（`start_process`）がいずれも HTTP 200 になり、子プロセスにプロキシ設定が渡った。
+- Muse VM 上での systemd による保存・復元、Rust の実物の取得、長時間運転は未確認。保存用コピーが固定ハッシュに一致しない環境では、再構築時に公開資材から準備する。
+
 ## 接続の自動復旧とログ（2026-12-31、Linux）
 
 公開用テンプレート SHA-256 `2ce3c64e68cda8cf6f8e535189bafe6208b7bb6ebf86267aee39b691f8eada14`。

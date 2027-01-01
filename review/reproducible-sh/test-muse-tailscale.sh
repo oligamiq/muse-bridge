@@ -125,6 +125,25 @@ chmod 0750 "$HOME"
 chmod 3777 "$ws"
 muse_workspace_guard
 [[ $(stat -c %a "$HOME") == 750 && $(stat -c %a "$ws") == 3777 ]]
+(
+  cache=$ws/.muse-bridge
+  ln -s /tmp "$cache"
+  if muse_cache_prepare; then exit 1; fi
+  unlink "$cache"
+  muse_cache_prepare
+  muse_cache_prepare
+  pub=/tmp/test-install
+  mkdir "$pub"
+  printf 'runtime_restored\nprivate-fixture\n' >"$pub/prepare.events"
+  printf 'runtime_reused\n' >"$pub/npm.events"
+  muse_bundle_events
+  muse_bundle_events
+  log=$ws/muse-hook-status/install.log
+  [[ $(wc -l <"$log") == 2 && $(stat -c %a "$log") == 600 ]]
+  grep -q 'event=prepare_runtime_restored$' "$log"
+  grep -q 'event=npm_runtime_reused$' "$log"
+  echo persistent_cache_and_install_log=pass
+)
 # Pre-migration layout that muse_ws_prepare must fold into the lent dir.
 mkdir -m 700 "$ws/bin" "$ws/path.d"
 printf '%s\n' '#!/bin/sh' 'echo demo' > "$ws/bin/muse-example"
@@ -469,14 +488,16 @@ muse_standard_process_stamp() {
   else echo fake; fi
 }
 muse_egress_probe_start() {
+  echo exit >> /tmp/checked
   mkdir -p "${1%/*}"
   printf '%s egress http=%s curl=%s tls=1.2 total=2.5\n' "$egress_session" "$egress_http" "$egress_curl" > "$1"
 }
 muse_ts_probe_start() {
+  echo https >> /tmp/checked
   mkdir -p "${3%/*}"
   printf '%s %s %s dns=0.001 tcp=0.3 tls=5.7 first=6.0 total=6.1\n' "$1" "$2" "$response" > "$3"
 }
-muse_standard_mcp_probe() { return 0; }
+muse_standard_mcp_probe() { echo mcp >> /tmp/checked; }
 muse_ts_denied() { [[ $deny == yes ]]; }
 status=$HOME/workspace/muse-hook-status/status.txt
 muse_ts_tick || [[ $? == 2 ]]
@@ -497,13 +518,19 @@ grep -q 'https_probe_failed http=000 curl=28' "$status"
 session=1123456789abcdef0123456789abcdef
 muse_ts_tick || [[ $? == 2 ]]
 grep -q https_probe_pending "$status"
-touch -d '5 minutes ago' "/run/muse-ts-$run/https-probe"
+touch -d '8 minutes ago' "/run/muse-ts-$run/https-probe"
 muse_ts_tick || [[ $? == 2 ]]
 grep -q https_probe_pending "$status"
 [[ $(muse_ts_tick) == muse_helper_v1_ok ]]
 grep -Fq 'upstream=https://muse-mcp.demo.ts.net/mcp' "$status"
 [[ -f /tmp/funnel ]]
 [[ ! -e $base/resolv.conf ]]
+: >/tmp/checked
+[[ $(muse_ts_tick) == muse_helper_v1_ok && ! -s /tmp/checked ]]
+touch -d '5 minutes ago' "/run/muse-ts-$run/https-probe" "$pub/mcp-checked"
+[[ $(muse_ts_tick) == muse_helper_v1_ok ]]
+[[ $(cat /tmp/checked) == $'mcp\nhttps' ]]
+echo healthy_probe_spacing=pass
 egress_http=200
 egress_curl=0
 [[ $(muse_ts_tick) == muse_helper_v1_ok ]]
@@ -515,6 +542,7 @@ grep -Fq 'unauthenticated_http=401 egress=ok' "$status"
 )
 egress_http=000
 egress_curl=35
+touch -d '15 minutes ago' "/run/muse-ts-$run/egress-probe"
 [[ $(muse_ts_tick) == muse_helper_v1_ok ]]
 [[ $(muse_ts_tick) == muse_helper_v1_ok ]]
 grep -Fq 'egress=failed_curl=35' "$status"
@@ -525,6 +553,7 @@ printf 'egress exit_node=pass\n'
 
 (
   response='http=000 curl=35'
+  touch -d '5 minutes ago' "/run/muse-ts-$run/https-probe"
   [[ $(muse_ts_tick) == muse_helper_v1_ok ]]
   muse_egress_input=(end)
   muse_ts_tick || [[ $? == 2 ]]

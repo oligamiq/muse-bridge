@@ -24,6 +24,146 @@ muse_workspace_guard() {
   done
 }
 
+# Root-only parent. The offline installer sees only public files via a
+# read-only bind; credentials, permission state and work files stay separate.
+muse_cache_prepare() (
+  umask 077
+  local ws=$HOME/workspace
+  cd -P -- "$ws" && [[ $PWD == "$ws" && $(stat -c %u .) == 0 ]] || return 1
+  [[ -d .muse-bridge ]] || mkdir -m 700 .muse-bridge || return 1
+  [[ ! -L .muse-bridge ]] && cd -P .muse-bridge &&
+    [[ $PWD == "$ws/.muse-bridge" && $(stat -c %u:%a .) =~ ^0:(700|2700)$ ]] || return 1
+  [[ -d downloads ]] || mkdir -m 755 downloads || return 1
+  [[ -d ../muse-hook-status ]] || mkdir -m 700 ../muse-hook-status || return 1
+  [[ ! -L downloads && $(stat -c %u:%a downloads) =~ ^0:(755|2755)$ ]]
+)
+
+muse_install_note() (
+  umask 077
+  local file=install.log tmp
+  [[ $1 =~ ^[a-z0-9_]+$ ]] || return 1
+  cd -P "$HOME/workspace/muse-hook-status" &&
+    [[ $PWD == "$HOME/workspace/muse-hook-status" && $(stat -c %u:%a .) =~ ^0:(700|2700)$ ]] || return 0
+  [[ ! -L $file && ( ! -e $file || ( -f $file && $(stat -c %u:%a:%h "$file") == 0:600:1 ) ) ]] || return 1
+  tmp=$(mktemp .install.XXXXXXXX) || return 1
+  trap 'rm -f "$tmp"' EXIT
+  if [[ -f $file ]]; then tail -n 119 "$file" >"$tmp" || return 1; fi
+  printf '%s event=%s\n' "$(date -u +%FT%TZ)" "$1" >>"$tmp" && mv -T "$tmp" "$file"
+)
+
+# Stable across directory order, uid, timestamps, umask and npm's local
+# hidden lock metadata. The two package manifests are included explicitly.
+muse_bundle_tar() {
+  LC_ALL=C /usr/bin/tar --format=gnu --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+    --mode='u=rwX,go=rX' --exclude=node_modules/.package-lock.json -cf - \
+    package.json package-lock.json vendor/desktop node_modules
+}
+
+muse_bundle_stage() (
+  set -euo pipefail
+  umask 077
+  export PATH=/usr/bin:/bin LC_ALL=C
+  local role=$1 run=$2 worker=$3 state=$STATE_DIRECTORY
+  [[ $EUID != 0 && $run =~ ^[a-f0-9]{32}$ && $state == "/var/lib/muse-m-pc-data-$run" ]]
+  local workspace=$state/workspace project=$state/workspace/m-pc archive=/run/muse-public-download-$run/runtime-v1.tar
+  local expected=7c5e820587eb6fbc5fcd281bff2c01e59f115d5b5981a76e21d100dbeef898a6
+  if [[ $role == snapshot ]]; then
+    cd "$project"
+    muse_bundle_tar
+    exit
+  fi
+  [[ $role == prepare || $role == npm ]]
+  [[ ! -L $workspace && ! -L $project ]]
+  mkdir -p -m700 "$workspace"
+  valid_tree() {
+    [[ -d $project && ! -L $project && -d $project/vendor && ! -L $project/vendor &&
+       -d $project/node_modules && ! -L $project/node_modules ]] &&
+      (cd "$project" && muse_bundle_tar 2>/dev/null | sha256sum | grep -qx "$expected  -")
+  }
+  if valid_tree; then echo runtime_reused; exit 0; fi
+  if [[ $role == npm ]]; then
+    echo npm_install_started
+    /usr/bin/bash --noprofile --norc "$worker" npm "$run"
+    echo npm_install_complete
+    exit 0
+  fi
+  local tmp
+  tmp=$(mktemp -d "$workspace/.restore.XXXXXXXX")
+  trap 'rc=$?; if ((rc)) && [[ -d $tmp/old && ! -e $project ]]; then mv -T "$tmp/old" "$project"; fi; rm -rf --one-file-system -- "$tmp"' EXIT
+  if [[ -e $project ]]; then
+    echo runtime_hash_mismatch
+    mv -T "$project" "$tmp/old"
+  else echo runtime_missing; fi
+  if [[ -f $archive && ! -L $archive ]] &&
+     printf '%s  %s\n' "$expected" "$archive" | sha256sum -c --status; then
+    mkdir "$tmp/new"
+    tar --no-same-owner -xf "$archive" -C "$tmp/new"
+    mv -T "$tmp/new" "$project"
+    valid_tree || exit 72
+    echo runtime_restored
+    exit 0
+  fi
+  echo prepare_started
+  /usr/bin/bash --noprofile --norc "$worker" prepare "$run"
+  echo prepare_complete
+)
+
+muse_bundle_events() (
+  local role file event seen count
+  for role in prepare npm; do
+    file=$pub/$role.events
+    [[ -f $file && ! -L $file ]] || continue
+    seen=0 count=0
+    if [[ -f $file.seen ]]; then read -r seen < "$file.seen" || return 1; fi
+    while read -r event; do
+      ((++count > seen)) || continue
+      case $event in
+        runtime_reused|runtime_missing|runtime_hash_mismatch|runtime_restored|prepare_started|prepare_complete|npm_install_started|npm_install_complete)
+          muse_install_note "${role}_$event" || return 1 ;;
+      esac
+    done <"$file"
+    echo "$count" > "$file.seen"
+  done
+)
+
+muse_bundle_valid() {
+  [[ -f $1 && ! -L $1 && $(stat -c %u:%h "$1") == 0:1 ]] &&
+    printf '%s  %s\n' 7c5e820587eb6fbc5fcd281bff2c01e59f115d5b5981a76e21d100dbeef898a6 "$1" |
+      timeout -k 0.1 2 sha256sum --check --status
+}
+
+# Seed the persistent copy from a running installation, including v5
+# installations predating this cache. Never archive app HOME or work data.
+muse_bundle_snapshot() (
+  local path=$cache/downloads/runtime-v1.tar unit=muse-snapshot-$run.service view
+  [[ ! -e $path && ! -L $path && ! -e $pub/snapshot-failed ]] || return 0
+  if [[ -e $pub/snapshot-started ]]; then
+    view=$(muse_standard_native_show "$unit") || return 1
+    [[ $view != *ActiveState=activating* && $view != *ActiveState=active* ]] || return 0
+    if muse_bundle_valid "$cache/runtime.part"; then
+      chmod 644 "$cache/runtime.part" && mv -T "$cache/runtime.part" "$path" || return 1
+      muse_install_note snapshot_verified
+    else
+      [[ $? != 124 ]] || return 1
+      rm -f "$cache/runtime.part"
+      touch "$pub/snapshot-failed"
+      muse_install_note snapshot_unverified
+    fi
+    return
+  fi
+  [[ ! -L $cache/runtime.part ]] || return 1
+  rm -f "$cache/runtime.part" || return 1
+  timeout -k 0.1 0.7 systemd-run --quiet --no-block --collect --unit="$unit" \
+    -p DynamicUser=yes -p "User=$token" -p "StateDirectory=muse-m-pc-data-$run" -p StateDirectoryMode=0700 \
+    -p PrivateNetwork=yes -p PrivateTmp=yes -p ProtectSystem=strict -p NoNewPrivileges=yes \
+    -p "ReadOnlyPaths=/var/lib/muse-m-pc-data-$run" -p RuntimeMaxSec=180 -p LimitFSIZE=256M \
+    -p "StandardOutput=truncate:$cache/runtime.part" -p StandardError=null \
+    /usr/bin/bash --noprofile --norc "$pub/bundle-v1.sh" snapshot "$run" "$worker" >/dev/null 2>&1 ||
+    { touch "$pub/snapshot-failed"; muse_install_note snapshot_submission_failed; return 1; }
+  touch "$pub/snapshot-started"
+  muse_install_note snapshot_started
+)
+
 # The privileged pre-start process cannot assume the image has nss-systemd.
 # Query PID 1 directly. Only use manager-owned metadata for the fallback;
 # files inside the app's writable directories are not identity proofs.
@@ -597,7 +737,7 @@ muse_ts_proxy_probe() (
 )
 
 muse_ts_https_probe() {
-  local file=${socket%/*}/https-probe stamp iid mtime now row= detail
+  local file=${socket%/*}/https-probe stamp iid mtime now row= detail age=9999
   local proxy
   muse_probe_detail=probe_unavailable
   stamp=$(muse_standard_process_stamp "$funnel") || return 1
@@ -607,13 +747,22 @@ muse_ts_https_probe() {
     [[ -f $file && ! -L $file && $(stat -c %u:%h "$file") == 0:1 ]] || return 1
     mtime=$(stat -c %Y "$file") || return 1
     now=$(date +%s) || return 1
-    if (( now >= mtime && now - mtime < 110 )); then
+    if (( now >= mtime && now - mtime < 410 )); then
+      age=$((now-mtime))
       IFS= read -r -n 256 row < "$file" || row=
     fi
   fi
-  # Consume only a recent result from this exact foreground session. Refresh
-  # even on success. A submission failure must not perpetuate an old success.
-  muse_ts_probe_start "$iid" "$dns" "$file" || { muse_probe_detail=probe_submission_failed; return 1; }
+  # Refresh only after five minutes of success, immediately after failure
+  # or a foreground session change. Do not count stale failures twice.
+  if [[ $row == "$iid $dns http=000 curl=35 "* ]] && muse_probe_cached "$file.proxy" "$iid $dns" 300; then
+    age=0
+  elif [[ $row != "$iid $dns http=401 curl=0 "* ]]; then
+    if (( age >= 110 )); then row=; fi
+    age=9999
+  fi
+  if (( age >= 300 )); then
+    muse_ts_probe_start "$iid" "$dns" "$file" || { muse_probe_detail=probe_submission_failed; return 1; }
+  fi
   muse_probe_detail=https_probe_pending
   [[ $row == "$iid $dns "* ]] || return 1
   detail=${row#"$iid $dns "}
@@ -621,9 +770,12 @@ muse_ts_https_probe() {
   muse_watch_probe=$detail
   muse_probe_detail="https_probe_failed $detail"
   if [[ $detail == 'http=000 curl=35 '* ]]; then
-    proxy=$(muse_ts_proxy_probe "$dns" 2>/dev/null) || proxy=unavailable
-    muse_probe_detail+=" proxy=$proxy"
-    [[ $proxy == 'connect=200 http=401 curl=0' ]] || return 1
+    if (( age >= 300 )); then
+      proxy=$(muse_ts_proxy_probe "$dns" 2>/dev/null) || proxy=unavailable
+      muse_probe_detail+=" proxy=$proxy"
+      [[ $proxy == 'connect=200 http=401 curl=0' ]] || return 1
+      muse_probe_save "$file.proxy" "$iid $dns" || :
+    fi
     muse_probe_via=' via=proxy'
   elif [[ $detail != 'http=401 curl=0 '* ]]; then
     return 1
@@ -631,23 +783,72 @@ muse_ts_https_probe() {
   [[ $(muse_standard_process_stamp "$funnel") == "$stamp" ]]
 }
 
+muse_probe_cached() {
+  local file=$1 key=$2 ttl=$3 stamp now
+  [[ -f $file && ! -L $file && $(stat -c %u:%a:%h "$file") == 0:600:1 ]] || return 1
+  stamp=$(stat -c %Y "$file") && now=$(date +%s) &&
+    (( now>=stamp && now-stamp<ttl )) && [[ $(<"$file") == "$key" ]]
+}
+
+muse_probe_save() (
+  umask 077
+  local tmp
+  tmp=$(mktemp "$1.XXXXXXXX") || return 1
+  trap 'rm -f "$tmp"' EXIT
+  printf '%s\n' "$2" >"$tmp" && mv -T "$tmp" "$1"
+)
+
+muse_mcp_check() {
+  local file=$pub/mcp-checked
+  muse_standard_owns_listener "${ps%%$'\t'*}" 17866 && muse_ts_denied http://127.0.0.1:17866 ||
+    { rm -f "$file"; return 1; }
+  if ! muse_probe_cached "$file" "$ps" 300; then
+    muse_standard_mcp_probe && [[ $(muse_standard_process_stamp "$app") == "$ps" ]] || return 1
+    muse_probe_save "$file" "$ps" || :
+  fi
+  [[ $(muse_standard_process_stamp "$app") == "$ps" ]]
+}
+
 # Run only the distro tools here. Extract authenticated components without
 # running their installers or any workspace programs as root.
 muse_rust_install() (
-  set -eu
+  set -euo pipefail
   umask 022
   export PATH=/usr/bin:/bin
   cd -P /home/hatch/workspace/mcp/tools
   [[ $PWD == /home/hatch/workspace/mcp/tools && $(stat -c %u:%a .) =~ ^0:(755|2755)$ ]]
-  [[ ! -e 1.88.0 && ! -L 1.88.0 ]]
+  [[ ! -L 1.88.0 && ! -L .rust-archives ]]
+  mkdir -p -m700 .rust-archives
+  [[ $(stat -c %u:%a .rust-archives) =~ ^0:(700|2700)$ ]]
   tmp=$(mktemp -d .rust.XXXXXXXX)
-  trap 'rc=$?; rm -rf -- "$tmp"; if (( rc )); then touch .failed; fi' EXIT
+  trap 'rc=$?; if [[ -d $tmp/old && ! -e 1.88.0 ]]; then mv -T "$tmp/old" 1.88.0; fi; rm -rf -- "$tmp"; if (( rc )); then touch .failed; fi' EXIT
+  tree_hash() {
+    (cd "$1" && LC_ALL=C tar --format=gnu --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - . | sha256sum)
+  }
+  if [[ -x 1.88.0/bin/cargo && -x 1.88.0/bin/rustc ]]; then
+    tree_hash 1.88.0 >"$tmp/hash"
+    if [[ ! -e .rust-archives/installed.sha256 ]]; then
+      # Preserve pre-upgrade installations; distinguish the initial baseline
+      # from verification of freshly downloaded, pinned archives.
+      mv -T "$tmp/hash" .rust-archives/installed.sha256
+      echo rust_legacy_baseline
+      exit 0
+    fi
+    if cmp -s "$tmp/hash" .rust-archives/installed.sha256; then echo rust_reused; exit 0; fi
+    echo rust_hash_mismatch
+  fi
+  echo rust_install_started
   mkdir "$tmp/out"
   fetch() {
-    local archive=$tmp/$1.tar.xz
+    local archive=.rust-archives/$3.tar.xz
+    if [[ -f $archive && ! -L $archive ]] && printf '%s  %s\n' "$3" "$archive" | sha256sum -c --status; then
+      ln "$archive" "$tmp/$1.tar.xz"
+      return
+    fi
     curl --disable --silent --fail --proto '=https' --proxy http://127.0.0.1:17868 --noproxy '' \
-      --connect-timeout 15 --max-time 360 --retry 2 --max-filesize 180000000 -o "$archive" "$2"
-    printf '%s  %s\n' "$3" "$archive" | sha256sum -c --status
+      --connect-timeout 15 --max-time 360 --retry 2 --max-filesize 180000000 -o "$tmp/$1.tar.xz" "$2"
+    printf '%s  %s\n' "$3" "$tmp/$1.tar.xz" | sha256sum -c --status
+    ln -fT "$tmp/$1.tar.xz" "$archive"
   }
   local dist=https://static.rust-lang.org/dist/2025-06-26 suffix=1.88.0-x86_64-unknown-linux-gnu
   fetch cargo "$dist/cargo-$suffix.tar.xz" 856962610ee821648cee32e3d6abac667af7bb7ea6ec6f3d184cc31e66044f6b
@@ -664,25 +865,43 @@ muse_rust_install() (
     chmod 755 "$tmp/out/bin/cc"
   fi
   [[ -x $tmp/out/bin/cargo && -x $tmp/out/bin/rustc ]]
+  tree_hash "$tmp/out" >"$tmp/hash"
+  if [[ -d 1.88.0 ]]; then mv -T 1.88.0 "$tmp/old"; fi
   mv -T "$tmp/out" 1.88.0
+  mv -T "$tmp/hash" .rust-archives/installed.sha256
   rm -f .failed
+  echo rust_install_complete
 )
 
 muse_rust_tick() {
-  local unit=muse-rust-$run.service tools=$HOME/workspace/mcp/tools
+  local unit=muse-rust-$run.service tools=$HOME/workspace/mcp/tools event
   muse_rust_status=pending
+  if [[ -f $pub/rust.events && ! -e $pub/rust.logged ]]; then
+    while read -r event; do
+      case $event in
+        rust_reused|rust_legacy_baseline|rust_install_complete)
+          muse_install_note "$event" || :
+          touch "$pub/rust.logged" ;;
+        rust_hash_mismatch|rust_install_started) ;;
+      esac
+    done <"$pub/rust.events"
+  fi
   if [[ -x $tools/1.88.0/bin/cargo && -x $tools/1.88.0/bin/rustc ]]; then
     muse_rust_status=installed
-    return 0
+    [[ ! -e $pub/rust.logged ]] || return 0
   fi
   [[ $muse_probe_egress == ' egress=ok' ]] || return 0
-  [[ ! -e $tools/.failed ]] || muse_rust_status=failed
-  muse_dynamic_publish "$pub/rust.sh" "$(declare -f muse_rust_install)"$'\nmuse_rust_install\n' || return 1
+  if [[ -e $tools/.failed ]]; then
+    muse_rust_status=failed
+    (( $(date +%s) - $(stat -c %Y "$tools/.failed") >= 900 )) || return 0
+  fi
+  muse_dynamic_publish "$pub/rust-v2.sh" "$(declare -f muse_rust_install)"$'\nmuse_rust_install\n' || return 1
+  rm -f "$pub/rust.logged"
   timeout -k 0.1 0.8 systemd-run --quiet --collect --no-block --unit="$unit" \
-    --property=RuntimeMaxSec=1800 --property=StandardOutput=null --property=StandardError=null \
+    --property=RuntimeMaxSec=1800 --property="StandardOutput=truncate:$pub/rust.events" --property=StandardError=null \
     --property=ProtectSystem=strict --property="ReadWritePaths=$tools" --property=PrivateTmp=yes \
     --property=NoNewPrivileges=yes --property=CapabilityBoundingSet= \
-    /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/bash --noprofile --norc "$pub/rust.sh" >/dev/null 2>&1 ||
+    /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/bash --noprofile --norc "$pub/rust-v2.sh" >/dev/null 2>&1 ||
       timeout -k 0.1 0.4 systemctl --system is-active --quiet "$unit" >/dev/null 2>&1
 }
 
@@ -732,7 +951,7 @@ muse_egress_probe_start() {
 }
 
 muse_egress_probe() {
-  local file=${socket%/*}/egress-probe stamp iid mtime now row= detail
+  local file=${socket%/*}/egress-probe stamp iid mtime now row= detail age=9999
   muse_probe_egress=' egress=probe_unavailable'
   stamp=$(muse_standard_process_stamp "$daemon") || return 1
   iid=${stamp#*$'\t'}
@@ -741,11 +960,20 @@ muse_egress_probe() {
     [[ -f $file && ! -L $file && $(stat -c %u:%h "$file") == 0:1 ]] || return 1
     mtime=$(stat -c %Y "$file") || return 1
     now=$(date +%s) || return 1
-    if (( now >= mtime && now - mtime < 110 )); then
+    if (( now >= mtime && now - mtime < 1010 )); then
+      age=$((now-mtime))
       IFS= read -r -n 256 row < "$file" || row=
     fi
   fi
-  muse_egress_probe_start "$file" "$iid" || { muse_probe_egress=' egress=probe_submission_failed'; return 1; }
+  if ! muse_probe_cached "$file.exit" "$muse_egress_exit_ip" 1010; then row=; fi
+  if [[ $row != "$iid egress http=200 curl=0 "* ]]; then
+    if (( age >= 110 )); then row=; fi
+    age=9999
+  fi
+  if (( age >= 900 )); then
+    muse_egress_probe_start "$file" "$iid" || { muse_probe_egress=' egress=probe_submission_failed'; return 1; }
+    muse_probe_save "$file.exit" "$muse_egress_exit_ip" || :
+  fi
   muse_probe_egress=' egress=probe_pending'
   [[ $row == "$iid egress "* ]] || return 1
   detail=${row#"$iid egress "}
@@ -792,7 +1020,17 @@ muse_permissions() (
   key=$(printf '%s' "$muse_regions:$muse_region_map:${muse_retry-}:$features:$muse_egress_exit_ip:$muse_permission_js" | sha256sum) || return 1
   key=${key:0:24}
   js=$pub/permissions-$key.js
-  base=$pub/network-$key
+  base=${cache:-$pub}/network-$key
+  # Carry over an existing in-memory plan on the first upgrade. Never import
+  # the editable report from workspace.
+  if [[ $base != "$pub/network-$key" && ! -e $base.plan && -f $pub/network-$key.plan ]]; then
+    local suffix src
+    for suffix in direct download exit direct.count download.count exit.count plan; do
+      src=$pub/network-$key.$suffix
+      [[ -f $src && ! -L $src ]] || continue
+      install -m600 "$src" "$base.$suffix" || return 1
+    done
+  fi
   if [[ ${1-} == exit ]]; then
     [[ -f $base.plan ]] && muse_permission_batch exit
     return
@@ -831,6 +1069,7 @@ muse_ts_tick() (
   local store=$HOME/workspace/.muse-tailscale store_id launcher base=. daemon=muse-ts-$run.service funnel=muse-funnel-$run.service
   local socket=/run/muse-ts-$run/local.sock bin=$base/bin-muse-5 dns path rc tmp muse_probe_via= muse_probe_egress=
   local archive=/run/muse-public-download-$run/tailscale-muse-5.tgz
+  if [[ -n ${cache-} ]]; then archive=$cache/downloads/tailscale-muse-5.tgz; fi
   local muse_watch_result= muse_watch_stamp= muse_watch_probe= muse_watch_health= online= row=
   wait_ts() {
     muse_watch "$1" || :
@@ -845,15 +1084,37 @@ muse_ts_tick() (
   store_id=$(stat -c %d:%i .) || wait_ts state_untrusted
   [[ -d state ]] || mkdir -m 700 state || wait_ts state_create_failed
   [[ ! -L state && $(stat -c %u:%a state) =~ ^0:(700|2700)$ ]] || wait_ts state_untrusted
-  if [[ ! -e $bin && ! -L $bin ]]; then
+  if [[ -e $bin || -L $bin ]]; then
+    if ! muse_ts_bins_ok "$bin" 2>/dev/null; then
+      # A timeout is not proof of corruption. Only quarantine a known
+      # root-owned installation after a second conclusive checksum failure.
+      if [[ -n ${cache-} && -d $bin && ! -L $bin && $(stat -c %u:%a "$bin") =~ ^0:(700|2700)$ &&
+            ! -e $base/.invalid-v5 && ! -L $base/.invalid-v5 ]]; then
+        rc=0
+        muse_ts_bins_ok "$bin" 2>/dev/null || rc=$?
+        if [[ $rc == 1 ]]; then
+          mv -T "$bin" "$base/.invalid-v5" || wait_ts binary_integrity_failed
+          muse_install_note tailscale_invalid || :
+        fi
+      fi
+      wait_ts binary_integrity_failed
+    fi
+  else
     if [[ ! -f $archive ]]; then
       muse_download_ready tailscale || exit 2
       wait_ts archive_verified
     fi
-    muse_ts_install "$archive" "$bin" || wait_ts install_failed
+    if ! muse_ts_install "$archive" "$bin"; then
+      if [[ -n ${cache-} && ! -L $archive ]] &&
+         ! printf '%s  %s\n' 1ac02a88dbc86e3aa1fa0aea0242e6323d9a1f234e761dcd32642e5e429db38d "$archive" | sha256sum -c --status; then
+        rm -f -- "$archive"
+        muse_install_note tailscale_archive_invalid || :
+      fi
+      wait_ts install_failed
+    fi
+    muse_install_note tailscale_installed || :
     wait_ts binaries_verified
   fi
-  muse_ts_bins_ok "$bin" 2>/dev/null || wait_ts binary_integrity_failed
   launcher=$(muse_ts_launcher) && muse_dynamic_publish "$pub/ts-launch-muse-5.sh" "$launcher"$'\n' || wait_ts launcher_unavailable
   if [[ $marker != registration_absent ]]; then
     muse_dynamic_checked_file "$dir/$con" 644 "$muse_prepared_connector_unit" &&
@@ -943,9 +1204,7 @@ muse_ts_tick() (
       /usr/bin/setfacl -m "d:u:$owner:rwx,d:g::---,d:o::---" "$work" 2>/dev/null || :
     fi
   fi
-  muse_standard_owns_listener "${ps%%$'\t'*}" 17866 &&
-    muse_ts_denied http://127.0.0.1:17866 && muse_standard_mcp_probe &&
-    [[ $(muse_standard_process_stamp "$app") == "$ps" ]] || {
+  muse_mcp_check || {
       muse_ts_close_funnel 2>/dev/null || :
       wait_ts mcp_auth_check_failed
     }

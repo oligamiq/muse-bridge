@@ -10,7 +10,9 @@ if [[ $0 == *systemd-run ]]; then
       tools=/home/hatch/workspace/mcp/tools/1.88.0/bin
       mkdir -p "$tools"
       ln -s /usr/bin/true "$tools/cargo"
-      ln -s /usr/bin/true "$tools/rustc" ;;
+      ln -s /usr/bin/true "$tools/rustc" || exit 1
+      [[ $* == *"StandardOutput=truncate:${unit%/*}/rust.events"* ]] || exit 1
+      printf 'rust_install_started\nrust_install_complete\n' >"${unit%/*}/rust.events" ;;
     *) exit 1 ;;
   esac
   exit
